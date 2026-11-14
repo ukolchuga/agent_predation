@@ -1,0 +1,42 @@
+# PPO-Lagrangian victim with the max-drawdown cost (soft constraint), trained alone, no predator.
+# Constraint: E[ max(0, MDD - cost_start) ] <= cost_budget, MDD = maximum drawdown of the episode.
+# Same risk measure as the shield; a victim that has sold out accrues no further cost.
+# Run (from the folder that contains predation/):
+#   .venv/bin/python -m predation.launch predation/configs/victim_lagrangian_mdd.yaml --seeds 0-4
+#
+# Calibration (calm market, 20 000 episodes): episode cost of always-half 0.0245, always-max 0.0729.
+# Budget = always-half, as for the first Lagrangian run.
+# cost_scale 100 puts the cost on the scale of the reward (x100), so lambda is of order 1;
+# the lambda step uses the raw episode cost (differences ~0.02-0.05), hence lambda_lr 2.
+
+name: victim_lagrangian_mdd
+agent: lagrangian
+
+train:
+  iterations: 300
+  log_every: 5
+  eval_episodes: 2000
+
+env:
+  B: 256
+  T: 120
+  shield_limit: null
+  cost_start: 0.03
+  cost_mode: max_drawdown
+
+ppo:
+  lr: 3.0e-4
+  gamma: 0.99
+  lam: 0.95              # GAE lambda, NOT the Lagrange multiplier
+  clip: 0.2
+  epochs: 10
+  minibatch: 2048
+  vf_coef: 0.5
+  ent_coef: 0.0
+  max_grad_norm: 0.5
+  reward_scale: 100.0
+  hidden: 64
+  cost_budget: 0.025     # always-half
+  lambda_lr: 2.0
+  lambda_init: 0.0
+  cost_scale: 100.0

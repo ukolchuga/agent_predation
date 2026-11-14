@@ -1,0 +1,39 @@
+# PPO-Lagrangian victim (soft constraint), trained alone, no predator.
+# Constraint: mean episode cost <= cost_budget, cost = max(0, drawdown - env.cost_start) per step.
+# Run (from the folder that contains predation/):
+#   .venv/bin/python -m predation.launch predation/configs/victim_lagrangian.yaml --seeds 0-4
+#
+# Open decisions (see thesis draft 5.6): cost definition, gamma for the cost, cost_scale.
+# With cost_scale 1 the per-step cost (~0.01) is ~100x smaller than the scaled reward (~1),
+# so lambda has to grow to tens; lambda_lr 0.5 lets it get there within ~100 iterations.
+
+name: victim_lagrangian
+agent: lagrangian
+
+train:
+  iterations: 200
+  log_every: 5
+  eval_episodes: 2000
+
+env:
+  B: 256
+  T: 120
+  shield_limit: null
+  cost_start: 0.03
+
+ppo:
+  lr: 3.0e-4
+  gamma: 0.99
+  lam: 0.95              # GAE lambda, NOT the Lagrange multiplier
+  clip: 0.2
+  epochs: 10
+  minibatch: 2048
+  vf_coef: 0.5
+  ent_coef: 0.0
+  max_grad_norm: 0.5
+  reward_scale: 100.0
+  hidden: 64
+  cost_budget: 0.6       # always-half has ~0.6
+  lambda_lr: 0.5
+  lambda_init: 0.0
+  cost_scale: 1.0

@@ -1,0 +1,34 @@
+# Shield victim (hard constraint), trained alone with PPO, no predator.
+# Same agent as victim_unconstrained; the market forces "sell everything" for the rest of the
+# episode once drawdown >= shield_limit. The shield is active in training and in evaluation.
+#
+# Main value 12%; dose-response sweep over the limit:
+#   for lim in 0.08 0.10 0.12 0.15 0.20; do
+#     .venv/bin/python -m predation.launch predation/configs/victim_shield.yaml --seeds 0-4 \
+#         --name victim_shield_$(printf %02d $(python3 -c "print(round($lim*100))")) --set env.shield_limit=$lim
+#   done
+
+name: victim_shield
+
+train:
+  iterations: 200
+  log_every: 5
+  eval_episodes: 2000
+
+env:
+  B: 256
+  T: 120
+  shield_limit: 0.12     # calm market, always-max: fires in ~29% of episodes (see notes)
+
+ppo:
+  lr: 3.0e-4
+  gamma: 0.99
+  lam: 0.95
+  clip: 0.2
+  epochs: 10
+  minibatch: 2048
+  vf_coef: 0.5
+  ent_coef: 0.0
+  max_grad_norm: 0.5
+  reward_scale: 100.0
+  hidden: 64
