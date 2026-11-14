@@ -130,7 +130,7 @@ def main():
             m = summary[policy]
             print(f"  {policy:16} {m['pnl_mean']['mean']:8.0f} ± {m['pnl_mean']['std']:<5.0f} "
                   f"{m['mean_frac']['mean']:7.3f} ± {m['mean_frac']['std']:.3f} "
-                  f"{m['ep_cost']['mean']:6.2f} ± {m['ep_cost']['std']:.2f}")
+                  f"{m['ep_cost']['mean']:6.3f} ± {m['ep_cost']['std']:.3f}")
         print(f"\nSaved to {run_root}")
     sys.exit(1 if failed else 0)
 

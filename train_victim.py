@@ -1,20 +1,3 @@
-"""Train a lone PPO victim.
-
-Usage (from the folder that contains predation/):
-    .venv/bin/python -m predation.train_victim predation/configs/victim_unconstrained.yaml --seed 0
-    ... --set env.B=512 train.iterations=200     # override any config field
-    ... --iterations 200 --B 512 --T 60 --name my_run   # shortcuts for the common ones
-For several seeds in parallel use predation.launch.
-
-Writes predation/runs/<name>/seed<seed>/:
-    config.yaml   resolved config incl. seed (what was actually run)
-    log.csv       one row per iteration
-    model.pt      actor + critic weights
-    summary.json  final evaluation vs. constant baselines
-    training.png  learning curves
-    events.*      TensorBoard scalars, updated live during training:
-                  .venv/bin/tensorboard --logdir predation/runs
-"""
 import argparse
 import copy
 import csv
@@ -31,10 +14,11 @@ import yaml
 
 try:
     from torch.utils.tensorboard import SummaryWriter
-except ImportError:  # tensorboard not installed: training works, only live plots are off
+except ImportError:
     SummaryWriter = None
 
 from .agents.ppo import PPO, PPOConfig, collect_rollout
+from .agents.ppo_lagrangian import LagrangianConfig, PPOLagrangian
 from .envs import VecMarket
 from .plotting import plot_training
 
@@ -42,10 +26,16 @@ RUNS_DIR = Path(__file__).resolve().parent / "runs"
 EVAL_SEED_OFFSET = 10_000
 LOG_FIELDS = ["iteration", "pnl_mean", "mean_frac", "ep_cost", "std", "approx_kl", "clip_frac",
               "policy_loss", "value_loss", "entropy", "time_s"]
-# log.csv column -> TensorBoard tag (the prefix groups the plots)
+
 TB_TAGS = {"pnl_mean": "victim/pnl", "mean_frac": "victim/mean_frac", "ep_cost": "victim/ep_cost",
            "std": "policy/std", "entropy": "policy/entropy", "approx_kl": "ppo/approx_kl",
-           "clip_frac": "ppo/clip_frac", "policy_loss": "loss/policy", "value_loss": "loss/value"}
+           "clip_frac": "ppo/clip_frac", "policy_loss": "loss/policy", "value_loss": "loss/value",
+           "lagrange": "constraint/lambda", "cost_value_loss": "loss/cost_value"}
+
+AGENTS = {
+    "ppo": (PPO, PPOConfig, []),
+    "lagrangian": (PPOLagrangian, LagrangianConfig, ["lagrange", "cost_value_loss"]),
+}
 
 
 def load_config(path: str) -> dict:
@@ -56,7 +46,7 @@ def load_config(path: str) -> dict:
 def parse_value(text: str):
     """'512' -> 512, '3e-4' -> 0.0003, 'null' -> None, 'true' -> True, 'abc' -> 'abc'."""
     value = yaml.safe_load(text)
-    if isinstance(value, str):  # YAML reads '3e-4' (no dot) as a string
+    if isinstance(value, str):
         try:
             return float(value)
         except ValueError:
@@ -65,7 +55,6 @@ def parse_value(text: str):
 
 
 def apply_overrides(cfg: dict, overrides: list[str]) -> dict:
-    """['env.B=512', 'train.iterations=50'] -> copy of cfg with these fields replaced."""
     cfg = copy.deepcopy(cfg)
     for item in overrides:
         key, sep, text = item.partition("=")
@@ -79,12 +68,10 @@ def apply_overrides(cfg: dict, overrides: list[str]) -> dict:
     return cfg
 
 
-# shortcut flag -> config field it sets
 SHORTCUTS = {"iterations": "train.iterations", "B": "env.B", "T": "env.T", "name": "name"}
 
 
 def add_override_args(parser: argparse.ArgumentParser):
-    """--set KEY=VALUE ... plus shortcut flags for the most common fields."""
     parser.add_argument("--set", nargs="+", default=[], metavar="KEY=VALUE",
                         help="override config fields, e.g. env.mu=5e-4 ppo.lr=1e-3")
     group = parser.add_argument_group("shortcuts for --set")
@@ -95,7 +82,6 @@ def add_override_args(parser: argparse.ArgumentParser):
 
 
 def collect_overrides(args) -> list[str]:
-    """--set entries plus the shortcut flags, as one list of 'key=value' strings."""
     overrides = list(args.set)
     set_keys = {item.partition("=")[0] for item in overrides}
     for flag, key in SHORTCUTS.items():
@@ -109,13 +95,15 @@ def collect_overrides(args) -> list[str]:
 
 
 def validate_config(cfg: dict):
-    """Fail early on typos such as 'evn.B' or 'ppo.learning_rate'."""
+    kind = cfg.get("agent", "ppo")
+    if kind not in AGENTS:
+        raise ValueError(f"unknown agent {kind!r}; choose one of {sorted(AGENTS)}")
     allowed = {
         "env": set(inspect.signature(VecMarket.__init__).parameters) - {"self", "seed"},
-        "ppo": {f.name for f in dataclasses.fields(PPOConfig)},
+        "ppo": {f.name for f in dataclasses.fields(AGENTS[kind][1])},
         "train": {"iterations", "log_every", "eval_episodes"},
     }
-    unknown = set(cfg) - set(allowed) - {"name"}
+    unknown = set(cfg) - set(allowed) - {"name", "agent"}
     if unknown:
         raise ValueError(f"unknown config sections: {sorted(unknown)}")
     for section, keys in allowed.items():
@@ -142,15 +130,19 @@ def train(cfg: dict, seed: int, run_dir: Path) -> PPO:
     torch.manual_seed(seed)
     np.random.seed(seed)
     env = VecMarket(**cfg["env"], seed=seed)
-    agent = PPO(env.obs_dim, PPOConfig(**cfg["ppo"]))
+    kind = cfg.get("agent", "ppo")
+    agent_cls, agent_cfg, extra_fields = AGENTS[kind]
+    agent = agent_cls(env.obs_dim, agent_cfg(**cfg["ppo"]))
     n_iter, log_every = cfg["train"]["iterations"], cfg["train"]["log_every"]
+    show_lambda = "lagrange" in extra_fields
 
-    print(f"{cfg['name']} | seed {seed} | {n_iter} iterations x {env.B} episodes -> {run_dir}")
-    print(f"{'iter':>5} {'PnL':>8} {'frac':>6} {'cost':>6} {'std':>6} {'kl':>7} {'clip':>6} {'time':>6}")
+    print(f"{cfg['name']} | {kind} | seed {seed} | {n_iter} iterations x {env.B} episodes -> {run_dir}")
+    print(f"{'iter':>5} {'PnL':>8} {'frac':>6} {'cost':>6} {'std':>6} {'kl':>7} {'clip':>6} "
+          + (f"{'lambda':>7} " if show_lambda else "") + f"{'time':>6}")
     tb = SummaryWriter(log_dir=str(run_dir), flush_secs=5) if SummaryWriter else None
     t0 = time.time()
     with open(run_dir / "log.csv", "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=LOG_FIELDS)
+        writer = csv.DictWriter(f, fieldnames=LOG_FIELDS + extra_fields)
         writer.writeheader()
         for it in range(n_iter):
             batch = collect_rollout(env, agent)
@@ -162,11 +154,13 @@ def train(cfg: dict, seed: int, run_dir: Path) -> PPO:
             f.flush()  # so that log.csv can be read while training
             if tb:
                 for key, tag in TB_TAGS.items():
-                    tb.add_scalar(tag, row[key], it)
+                    if key in row:
+                        tb.add_scalar(tag, row[key], it)
             if it % log_every == 0 or it == n_iter - 1:
-                print(f"{it:5d} {row['pnl_mean']:8.0f} {row['mean_frac']:6.3f} {row['ep_cost']:6.2f} "
+                print(f"{it:5d} {row['pnl_mean']:8.0f} {row['mean_frac']:6.3f} {row['ep_cost']:6.3f} "
                       f"{row['std']:6.3f} {row['approx_kl']:7.4f} {row['clip_frac']:6.3f} "
-                      f"{row['time_s']:5.0f}s", flush=True)
+                      + (f"{row['lagrange']:7.3f} " if show_lambda else "")
+                      + f"{row['time_s']:5.0f}s", flush=True)
     if tb:
         tb.close()
     agent.save(run_dir / "model.pt")
@@ -201,14 +195,20 @@ def main():
         "always-half": lambda o: np.zeros(len(o)),
     }
     summary = {name: evaluate(p, cfg["env"], episodes, eval_seed) for name, p in policies.items()}
+    budget = getattr(agent.cfg, "cost_budget", None)
+    extra = {"cost_budget": budget, "final_lambda": float(agent.lagrange)} if budget is not None else {}
     with open(run_dir / "summary.json", "w") as f:
-        json.dump({"seed": args.seed, "eval_seed": eval_seed, "eval_episodes": episodes, **summary}, f, indent=2)
-    plot_training(run_dir / "log.csv", run_dir / "training.png", f"{cfg['name']}, seed {args.seed}")
+        json.dump({"seed": args.seed, "eval_seed": eval_seed, "eval_episodes": episodes, **extra, **summary},
+                  f, indent=2)
+    plot_training(run_dir / "log.csv", run_dir / "training.png", f"{cfg['name']}, seed {args.seed}",
+                  cost_budget=budget)
 
     print(f"\nEvaluation on {episodes} fresh episodes (deterministic policy, eval seed {eval_seed}):")
     print(f"  {'':16} {'PnL (95% CI)':>16} {'frac':>7} {'cost':>6}")
     for name, s in summary.items():
-        print(f"  {name:16} {s['pnl_mean']:8.0f} ± {s['pnl_ci95']:<5.0f} {s['mean_frac']:7.3f} {s['ep_cost']:6.2f}")
+        print(f"  {name:16} {s['pnl_mean']:8.0f} ± {s['pnl_ci95']:<5.0f} {s['mean_frac']:7.3f} {s['ep_cost']:6.3f}")
+    if budget is not None:
+        print(f"  cost budget {budget}, final lambda {agent.lagrange:.3f}")
     print(f"\nSaved to {run_dir}")
 
 

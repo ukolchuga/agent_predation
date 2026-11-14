@@ -5,7 +5,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 
-def plot_training(log_csv: str, out_png: str, title: str = ""):
+def plot_training(log_csv: str, out_png: str, title: str = "", cost_budget: float | None = None):
     with open(log_csv) as f:
         rows = list(csv.DictReader(f))
     col = lambda k: [float(r[k]) for r in rows]
@@ -19,6 +19,14 @@ def plot_training(log_csv: str, out_png: str, title: str = ""):
         a.set_title(label, fontsize=10)
         a.grid(alpha=0.3)
     ax[0, 1].set_ylim(0, 1.02)
+    if cost_budget is not None:
+        ax[1, 0].axhline(cost_budget, color="k", ls="--", lw=1, label="budget")
+        ax[1, 0].legend(loc="upper left", fontsize=8)
+    if "lagrange" in rows[0]:
+        lam_ax = ax[1, 0].twinx()
+        lam_ax.plot(it, col("lagrange"), color="tab:red", lw=1.2)
+        lam_ax.set_ylabel("lambda", color="tab:red")
+        ax[1, 0].set_title("episode cost (blue) and lambda (red)", fontsize=10)
     for a in ax[1]:
         a.set_xlabel("iteration")
     fig.suptitle(title)
