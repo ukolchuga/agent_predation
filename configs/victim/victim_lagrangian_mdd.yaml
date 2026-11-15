@@ -2,7 +2,7 @@
 # Constraint: E[ max(0, MDD - cost_start) ] <= cost_budget, MDD = maximum drawdown of the episode.
 # Same risk measure as the shield; a victim that has sold out accrues no further cost.
 # Run (from the folder that contains predation/):
-#   .venv/bin/python -m predation.launch predation/configs/victim_lagrangian_mdd.yaml --seeds 0-4
+#   .venv/bin/python -m predation.launch predation/configs/victim/victim_lagrangian_mdd.yaml --seeds 0-4
 #
 # Calibration (calm market, 20 000 episodes): episode cost of always-half 0.0245, always-max 0.0729.
 # Budget = always-half, as for the first Lagrangian run.

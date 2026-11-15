@@ -1,6 +1,6 @@
 # Unconstrained victim (control), trained alone with PPO, no predator.
 # Run (from the folder that contains predation/):
-#   .venv/bin/python -m predation.train_victim predation/configs/victim_unconstrained.yaml --seed 0
+#   .venv/bin/python -m predation.train_victim predation/configs/victim/victim_unconstrained.yaml --seed 0
 
 name: victim_unconstrained
 

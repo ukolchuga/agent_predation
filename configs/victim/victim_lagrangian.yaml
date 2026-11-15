@@ -1,7 +1,7 @@
 # PPO-Lagrangian victim (soft constraint), trained alone, no predator.
 # Constraint: mean episode cost <= cost_budget, cost = max(0, drawdown - env.cost_start) per step.
 # Run (from the folder that contains predation/):
-#   .venv/bin/python -m predation.launch predation/configs/victim_lagrangian.yaml --seeds 0-4
+#   .venv/bin/python -m predation.launch predation/configs/victim/victim_lagrangian.yaml --seeds 0-4
 #
 # Open decisions (see thesis draft 5.6): cost definition, gamma for the cost, cost_scale.
 # With cost_scale 1 the per-step cost (~0.01) is ~100x smaller than the scaled reward (~1),
