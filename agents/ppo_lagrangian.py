@@ -1,3 +1,4 @@
+"""PPO-Lagrangian: advantage A_r - lambda * A_c, lambda adapted per rollout."""
 
 from dataclasses import dataclass, asdict
 import torch.nn as nn
@@ -10,28 +11,25 @@ from .ppo import PPO, PPOConfig
 
 @dataclass
 class LagrangianConfig(PPOConfig):
-    cost_budget: float = 0.6     # allowed mean episode cost (always-half has ~0.6)
-    lambda_lr: float = 0.05      # step size of the multiplier update
-    lambda_init: float = 0.0     # start without a penalty
-    cost_scale: float = 1.0      # episode cost is already O(1)
+    cost_budget: float = 0.6
+    lambda_lr: float = 0.05
+    lambda_init: float = 0.0
+    cost_scale: float = 1.0
 
 
 class PPOLagrangian(PPO):
     def __init__(self, obs_dim: int, cfg: LagrangianConfig = LagrangianConfig()):
         super().__init__(obs_dim, cfg)
         self.cost_critic = Critic(obs_dim, cfg.hidden)
-        # one optimizer over actor, reward critic and cost critic
         self.params = self.params + list(self.cost_critic.parameters())
         self.optimizer = torch.optim.Adam(self.params, lr=cfg.lr)
-        self.lagrange = cfg.lambda_init  # lam; plain float, it is not trained by the optimizer
+        self.lagrange = cfg.lambda_init
 
     def update_lambda(self, mean_episode_cost: float) -> float:
-
         self.lagrange = max(0, self.lagrange + self.cfg.lambda_lr * (mean_episode_cost - self.cfg.cost_budget))
         return self.lagrange
 
     def update(self, batch: dict) -> dict:
-
         cfg = self.cfg
         with torch.no_grad():
             cost_values = self.cost_critic(batch["obs"])
@@ -63,8 +61,6 @@ class PPOLagrangian(PPO):
                 loss.backward()
                 nn.utils.clip_grad_norm_(self.params, cfg.max_grad_norm)
                 self.optimizer.step()
-
-
 
                 with torch.no_grad():
                     stats["policy_loss"].append(policy_loss.item())

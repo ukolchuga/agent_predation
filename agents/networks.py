@@ -1,3 +1,4 @@
+"""Actor and critic: MLP, two tanh hidden layers."""
 import torch
 import torch.nn as nn
 
@@ -11,6 +12,7 @@ def build_mlp(input_dim: int, hidden: int = 64) -> nn.Sequential:
 
 
 class Actor(nn.Module):
+    """obs -> Normal(mean(obs), exp(log_std))."""
     def __init__(self, input_dim: int, hidden: int = 64):
         super().__init__()
         self.network = build_mlp(input_dim, hidden)

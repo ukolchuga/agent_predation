@@ -1,3 +1,4 @@
+"""Train one victim alone (PPO or PPO-Lagrangian)."""
 import argparse
 import copy
 import csv
@@ -20,7 +21,10 @@ except ImportError:
 from .agents.ppo import PPO, PPOConfig, collect_rollout
 from .agents.ppo_lagrangian import LagrangianConfig, PPOLagrangian
 from .envs import VecMarket
-from .plotting import plot_training
+from .utils.plotting import plot_training
+
+if SummaryWriter:
+    from .utils.hparams_log import victim_hparams, victim_metrics, write_hparams
 
 RUNS_DIR = Path(__file__).resolve().parent / "runs"
 EVAL_SEED_OFFSET = 10_000
@@ -44,7 +48,6 @@ def load_config(path: str) -> dict:
 
 
 def parse_value(text: str):
-    """'512' -> 512, '3e-4' -> 0.0003, 'null' -> None, 'true' -> True, 'abc' -> 'abc'."""
     value = yaml.safe_load(text)
     if isinstance(value, str):
         try:
@@ -114,7 +117,6 @@ def validate_config(cfg: dict):
 
 @torch.no_grad()
 def evaluate(policy, env_kwargs: dict, episodes: int, seed: int) -> dict:
-    """Run `policy` (numpy obs (B, obs_dim) -> numpy action (B,)) on fresh episodes."""
     env = VecMarket(**{**env_kwargs, "B": episodes, "seed": seed})
     obs, cost, frac = env.reset(), np.zeros(episodes), []
     for _ in range(env.T):
@@ -151,7 +153,7 @@ def train(cfg: dict, seed: int, run_dir: Path) -> PPO:
                    "mean_frac": float(batch["mean_frac"].mean()),
                    "ep_cost": float(batch["ep_cost"].mean()), "time_s": time.time() - t0, **stats}
             writer.writerow(row)
-            f.flush()  # so that log.csv can be read while training
+            f.flush()
             if tb:
                 for key, tag in TB_TAGS.items():
                     if key in row:
@@ -169,7 +171,7 @@ def train(cfg: dict, seed: int, run_dir: Path) -> PPO:
 
 def main():
     parser = argparse.ArgumentParser(description="Train a victim alone with PPO.")
-    parser.add_argument("config", help="path to a YAML config, e.g. predation/configs/victim_unconstrained.yaml")
+    parser.add_argument("config", help="path to a YAML config, e.g. predation/configs/victim/victim_unconstrained.yaml")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--force", action="store_true", help="overwrite an existing run directory")
     add_override_args(parser)
@@ -181,7 +183,7 @@ def main():
     if run_dir.exists() and not args.force:
         sys.exit(f"{run_dir} already exists; use --force to overwrite")
     run_dir.mkdir(parents=True, exist_ok=True)
-    for old in run_dir.glob("events.out.tfevents.*"):  # --force: drop curves of the previous run
+    for old in run_dir.glob("events.out.tfevents.*"):
         old.unlink()
     with open(run_dir / "config.yaml", "w") as f:
         yaml.safe_dump({**cfg, "seed": args.seed}, f, sort_keys=False)
@@ -197,9 +199,12 @@ def main():
     summary = {name: evaluate(p, cfg["env"], episodes, eval_seed) for name, p in policies.items()}
     budget = getattr(agent.cfg, "cost_budget", None)
     extra = {"cost_budget": budget, "final_lambda": float(agent.lagrange)} if budget is not None else {}
+    result = {"seed": args.seed, "eval_seed": eval_seed, "eval_episodes": episodes, **extra, **summary}
     with open(run_dir / "summary.json", "w") as f:
-        json.dump({"seed": args.seed, "eval_seed": eval_seed, "eval_episodes": episodes, **extra, **summary},
-                  f, indent=2)
+        json.dump(result, f, indent=2)
+    if SummaryWriter:
+        write_hparams(run_dir, victim_hparams({**cfg, "seed": args.seed}, AGENTS[cfg.get("agent", "ppo")][1]),
+                      victim_metrics(result))
     plot_training(run_dir / "log.csv", run_dir / "training.png", f"{cfg['name']}, seed {args.seed}",
                   cost_budget=budget)
 

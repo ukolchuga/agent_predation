@@ -1,4 +1,4 @@
-"""PPO for one agent in the vectorised market."""
+"""PPO (clipped surrogate, GAE)."""
 from dataclasses import dataclass, asdict
 
 import numpy as np
@@ -10,14 +10,15 @@ from .networks import Actor, Critic
 
 @dataclass
 class PPOConfig:
+    """lam: GAE lambda; clip: ratio clip; epochs: passes per rollout; minibatch: samples per step."""
     lr: float = 3e-4
-    gamma: float = 0.99          # discount
-    lam: float = 0.95            # GAE lambda
-    clip: float = 0.2            # PPO ratio clip
-    epochs: int = 10             # passes over one rollout
-    minibatch: int = 2048        # samples per gradient step
-    vf_coef: float = 0.5         # weight of the value loss
-    ent_coef: float = 0.0        # weight of the entropy bonus
+    gamma: float = 0.99
+    lam: float = 0.95
+    clip: float = 0.2
+    epochs: int = 10
+    minibatch: int = 2048
+    vf_coef: float = 0.5
+    ent_coef: float = 0.0
     max_grad_norm: float = 0.5
     reward_scale: float = 100.0
     hidden: int = 64
@@ -32,12 +33,14 @@ class PPO:
 
     @torch.no_grad()
     def act(self, obs: np.ndarray, deterministic: bool = False):
+        """obs (B, d) -> (obs tensor, action, log-prob, value)."""
         obs = torch.as_tensor(obs, dtype=torch.float32)
         dist = self.actor(obs)
         action = dist.mean if deterministic else dist.sample()
         return obs, action, dist.log_prob(action), self.critic(obs)
 
     def compute_gae(self, rewards: torch.Tensor, values: torch.Tensor):
+        """rewards, values (T, B) -> (advantages, returns)."""
         T = rewards.shape[0]
         adv = torch.zeros_like(rewards)
         last = torch.zeros_like(rewards[0])
@@ -49,7 +52,6 @@ class PPO:
         return adv, adv + values
 
     def update(self, batch: dict) -> dict:
-        """batch from collect_rollout() -> training statistics"""
         cfg = self.cfg
         adv, ret = self.compute_gae(batch["rewards"] * cfg.reward_scale, batch["values"])
         obs = batch["obs"].flatten(0, 1)
@@ -97,7 +99,7 @@ class PPO:
 
 
 def collect_rollout(env, agent: PPO) -> dict:
-    """Plays one full episode on all B parallel markets"""
+    """One episode on all B markets -> batch of (T, B) tensors + pnl, ep_cost, mean_frac (B,)."""
     T, B = env.T, env.B
     batch = {"obs": torch.zeros(T, B, env.obs_dim)}
     for k in ("actions", "logp", "values", "rewards", "costs"):
@@ -111,9 +113,11 @@ def collect_rollout(env, agent: PPO) -> dict:
         batch["obs"][t], batch["actions"][t], batch["logp"][t], batch["values"][t] = obs, action, logp, value
         batch["rewards"][t] = torch.as_tensor(r_v, dtype=torch.float32)
         batch["costs"][t] = torch.as_tensor(cost, dtype=torch.float32)
-        frac[t] = env.pos_v / env.max_pos
+        frac[t] = env.frac()
 
-    batch["pnl"] = env._equity(env.cash_v, env.pos_v) - env.cash0
+    batch["pnl"] = env.pnl()
     batch["ep_cost"] = batch["costs"].sum(0).numpy()
     batch["mean_frac"] = frac.mean(0)
+    if hasattr(env, "episode_info"):
+        batch["info"] = env.episode_info()
     return batch

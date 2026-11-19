@@ -1,11 +1,4 @@
-"""Quick checks for PPOLagrangian, then a short training run with a lambda / cost table.
-
-Run from the folder that contains predation/:
-    .venv/bin/python predation/scripts/debug_ppo_lagrangian.py
-    .venv/bin/python predation/scripts/debug_ppo_lagrangian.py --iterations 30 --budget 0.3 --lambda-lr 0.5
-
-Every check prints PASS or FAIL with the reason and does not stop the others.
-"""
+"""Sanity checks of PPOLagrangian and a short training run."""
 import argparse
 import copy
 import sys
@@ -15,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # make `predation` importable
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from predation.agents.ppo import collect_rollout
 from predation.agents.ppo_lagrangian import LagrangianConfig, PPOLagrangian
@@ -25,18 +18,17 @@ RESULTS = []
 
 
 def check(name):
-    """Decorator: run a check, record PASS / FAIL, never raise."""
     def wrap(fn):
         def run(*args):
             try:
                 msg = fn(*args)
                 RESULTS.append((name, True))
                 print(f"PASS  {name}" + (f"  ({msg})" if msg else ""))
-            except Exception as e:  # noqa: BLE001  (a debug script wants every failure)
+            except Exception as e:
                 RESULTS.append((name, False))
                 frames = traceback.extract_tb(e.__traceback__)
                 ours = [f for f in frames if "predation" in f.filename and "debug_" not in f.filename]
-                where = (ours or frames)[-1]  # last line of project code, not numpy/torch internals
+                where = (ours or frames)[-1]
                 print(f"FAIL  {name}\n      {type(e).__name__}: {e}\n"
                       f"      at {Path(where.filename).name}:{where.lineno}:  {where.line}")
         return run
@@ -71,11 +63,11 @@ def check_cost_critic(agent, batch):
 @check("update_lambda uses this agent's config and stays >= 0")
 def check_update_lambda(obs_dim):
     agent = PPOLagrangian(obs_dim, LagrangianConfig(cost_budget=0.5, lambda_lr=1.0, lambda_init=0.0))
-    up = agent.update_lambda(1.5)       # cost 1 above budget -> lam = 0 + 1.0 * 1.0
+    up = agent.update_lambda(1.5)
     assert abs(up - 1.0) < 1e-9, f"cost above budget: expected 1.0, got {up} (default config used?)"
-    down = agent.update_lambda(0.0)     # cost 0.5 below budget -> lam = 1.0 - 0.5
+    down = agent.update_lambda(0.0)
     assert abs(down - 0.5) < 1e-9, f"cost below budget: expected 0.5, got {down}"
-    floor = agent.update_lambda(-10.0)  # far below budget -> clipped at 0
+    floor = agent.update_lambda(-10.0)
     assert floor == 0, f"lambda must not go below 0, got {floor}"
     assert agent.lagrange == floor, "update_lambda must store the new value in self.lagrange"
 

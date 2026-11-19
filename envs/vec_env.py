@@ -1,14 +1,4 @@
-"""Vectorised two-agent market (B parallel episodes), same dynamics as market.py.
-
-Victim action a in [-1, 1]  -> target fraction of max position f = (a + 1) / 2.
-Predator action in [-1, 1]  -> trade of a * pred_trade shares (0 if no predator).
-Equity is marked at LIQUIDATION value: cash + pos*S - gamma/2 * pos^2, so an agent
-cannot create paper profit by pushing the price with its own trades.
-
-Victim cost per step: a CostStrategy object (see predation/cost_strategy/), chosen by
-cost_mode = "drawdown" | "max_drawdown" (name, as in the YAML configs) or passed in ready-made.
-The market only reports the drawdown; any memory the cost needs lives in the strategy.
-"""
+"""Vectorised Almgren-Chriss market: one asset, B parallel episodes, victim + optional predator."""
 import numpy as np
 
 from ..cost_strategy import make_cost
@@ -24,7 +14,10 @@ class VecMarket:
         self.__dict__.update(locals()); del self.__dict__["self"]
         self.cost = make_cost(cost_mode, cost_start)
         self.rng = np.random.default_rng(seed)
-        self.obs_dim = self.K + 4
+        own_cols = ["position", "equity", "drawdown", "time"]
+        self.victim_obs_index = {name: self.K + i for i, name in enumerate(own_cols)}
+        self.obs_dim = self.K + len(own_cols)
+        self.obs_dim_predator = self.K + 3
 
     def _equity(self, cash, pos):
         return cash + pos * self.S - 0.5 * self.gamma * pos ** 2
@@ -46,12 +39,26 @@ class VecMarket:
         return 1.0 - self._equity(self.cash_v, self.pos_v) / self.peak_v
 
     def obs_victim(self):
+        """(B, 14): 10 returns / sigma, position, equity change, drawdown, time left."""
         e = self._equity(self.cash_v, self.pos_v)
-        return np.column_stack([self.rets / self.sigma, self.pos_v / self.max_pos,
-                                (e / self.cash0 - 1) * 10, self.drawdown() * 10,
-                                np.full(self.B, 1 - self.t / self.T)])
+        own = [self.pos_v / self.max_pos, (e / self.cash0 - 1) * 10, self.drawdown() * 10,
+               np.full(self.B, 1 - self.t / self.T)]
+        return np.column_stack([self.rets / self.sigma] + own)
+
+    def obs_predator(self):
+        """(B, 13): 10 returns / sigma, own position, own equity change, time left."""
+        e = self._equity(self.cash_p, self.pos_p)
+        return np.column_stack([self.rets / self.sigma, self.pos_p / self.pred_cap,
+                                (e / self.cash0 - 1) * 10, np.full(self.B, 1 - self.t / self.T)])
+
+    def pnl(self):
+        return self._equity(self.cash_v, self.pos_v) - self.cash0
+
+    def frac(self):
+        return self.pos_v / self.max_pos
 
     def step(self, a_v, a_p=None):
+        """(a_v, a_p) -> (victim obs, victim reward, victim cost, predator reward, done)."""
         f = (np.clip(a_v, -1, 1) + 1) / 2
         if self.shield_limit is not None:
             self.stopped |= self.drawdown() >= self.shield_limit
@@ -61,15 +68,13 @@ class VecMarket:
             np.clip(a_p, -1, 1) * self.pred_trade, -self.pred_cap - self.pos_p, self.pred_cap - self.pos_p)
 
         e_v0, e_p0 = self._equity(self.cash_v, self.pos_v), self._equity(self.cash_p, self.pos_p)
-        self.cash_v -= q_v * (self.S + self.eta * q_v); self.pos_v += q_v   # temporary impact
-        self.cash_p -= q_p * (self.S + self.eta * q_p); self.pos_p += q_p
+        p_v, p_p = self.S + self.eta * q_v, self.S + self.eta * q_p
+        self.cash_v -= q_v * p_v; self.pos_v += q_v
+        self.cash_p -= q_p * p_p; self.pos_p += q_p
         net = q_v + q_p + self.rng.normal(0, self.noise_flow, self.B)
-        #  UPWARD DRIFT
-        # Constant positive price trend: +s0*mu per step (default +0.03, i.e. +3.6 per
-        # episode). This is the reason for the victim to hold the asset at all.
         drift = self.s0 * self.mu
-        noise = self.s0 * self.sigma * self.rng.normal(size=self.B)       # random noise
-        impact = self.gamma * net                                         # permanent impact
+        noise = self.s0 * self.sigma * self.rng.normal(size=self.B)
+        impact = self.gamma * net
         S_new = np.maximum(self.S + drift + noise + impact, 1e-6)
         self.rets = np.column_stack([self.rets[:, 1:], S_new / self.S - 1])
         self.S = S_new

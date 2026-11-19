@@ -1,21 +1,4 @@
-"""Train one config for several seeds in parallel (one process and one CPU thread per seed).
-
-Usage (from anywhere; relative config paths are also looked up next to predation/):
-    .venv/bin/python -m predation.launch predation/configs/victim_unconstrained.yaml \\
-        --seeds 0-4 --workers 4 --iterations 150 --B 512 --T 200 --name victim_big
-
-    --seeds       list and/or ranges: "0-4", "0 1 2", "0-2 7"         (default 0-4)
-    --workers     processes at the same time                          (default: #seeds, max #cores)
-    --iterations  training iterations         (= --set train.iterations=N)
-    --B           parallel episodes per iteration (= --set env.B=N)
-    --T           steps per episode           (= --set env.T=N)
-    --name        run folder runs/<name>/     (= --set name=NAME)
-    --set         any other config field: env.*, ppo.*, train.*       (see the YAML file)
-    --force       overwrite runs that already exist
-
-Per seed: runs/<name>/seed<N>/ (see train_victim.py), console output in runs/<name>/logs/.
-At the end: mean and std over seeds in runs/<name>/summary_over_seeds.json.
-"""
+"""Train one config for several seeds in parallel, then average over seeds."""
 import argparse
 import json
 import os
@@ -27,16 +10,26 @@ from pathlib import Path
 
 import numpy as np
 
-from .train_victim import (RUNS_DIR, add_override_args, apply_overrides, collect_overrides,
-                           load_config, validate_config)
+from . import train_predator, train_victim
+from .train_victim import RUNS_DIR, add_override_args, apply_overrides, collect_overrides, load_config
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]  # folder that contains predation/
-DEFAULT_CONFIG = "predation/configs/victim_unconstrained.yaml"
-POLICIES = ["trained victim", "always-max", "always-half"]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CONFIG = "predation/configs/victim/victim_unconstrained.yaml"
+KINDS = {
+    "victim": {"module": train_victim, "policies": ["trained victim", "always-max", "always-half"],
+               "metrics": ["pnl_mean", "mean_frac", "ep_cost"]},
+    "predator": {"module": train_predator,
+                 "policies": ["no predator", "scripted", "trained predator", "trained predator (sampled)",
+                              "trained predator vs statue", "trained predator vs dd-blind victim"],
+                 "metrics": ["pred_pnl", "victim_pnl", "victim_mdd", "victim_stopped"]},
+}
+
+
+def kind_of(cfg: dict) -> str:
+    return "predator" if "victim" in cfg else "victim"
 
 
 def parse_seeds(tokens: list[str]) -> list[int]:
-    """['0-2', '7'] -> [0, 1, 2, 7]"""
     seeds = []
     for tok in tokens:
         lo, _, hi = tok.partition("-")
@@ -53,8 +46,8 @@ def resolve_config(path: str) -> Path:
     return p.resolve()
 
 
-def run_seed(seed: int, config: Path, overrides: list[str], force: bool, log_dir: Path):
-    cmd = [sys.executable, "-m", "predation.train_victim", str(config), "--seed", str(seed)]
+def run_seed(seed: int, module: str, config: Path, overrides: list[str], force: bool, log_dir: Path):
+    cmd = [sys.executable, "-m", module, str(config), "--seed", str(seed)]
     if overrides:
         cmd += ["--set", *overrides]
     if force:
@@ -66,13 +59,12 @@ def run_seed(seed: int, config: Path, overrides: list[str], force: bool, log_dir
     return seed, code, time.time() - t0
 
 
-def summarize(run_root: Path, seeds: list[int]) -> dict:
-    """Mean and std over seeds of the final evaluation of every policy."""
+def summarize(run_root: Path, seeds: list[int], kind: str) -> dict:
     runs = [json.loads((run_root / f"seed{s}" / "summary.json").read_text()) for s in seeds]
     out = {"seeds": seeds}
-    for policy in POLICIES:
+    for policy in KINDS[kind]["policies"]:
         out[policy] = {}
-        for metric in ["pnl_mean", "mean_frac", "ep_cost"]:
+        for metric in KINDS[kind]["metrics"]:
             values = np.array([r[policy][metric] for r in runs])
             out[policy][metric] = {"mean": float(values.mean()), "std": float(values.std(ddof=1)) if len(values) > 1 else 0.0}
     return out
@@ -91,7 +83,8 @@ def main():
     config = resolve_config(args.config)
     overrides = collect_overrides(args)
     cfg = apply_overrides(load_config(config), overrides)
-    validate_config(cfg)
+    kind = kind_of(cfg)
+    KINDS[kind]["module"].validate_config(cfg)
     seeds = parse_seeds(args.seeds)
     workers = args.workers or min(len(seeds), os.cpu_count() or 1)
 
@@ -111,7 +104,8 @@ def main():
 
     t0, failed = time.time(), []
     with ThreadPoolExecutor(workers) as pool:
-        jobs = [pool.submit(run_seed, s, config, overrides, args.force, log_dir) for s in seeds]
+        module = KINDS[kind]["module"].__name__
+        jobs = [pool.submit(run_seed, s, module, config, overrides, args.force, log_dir) for s in seeds]
         for job in as_completed(jobs):
             seed, code, sec = job.result()
             status = "ok" if code == 0 else f"FAILED (exit {code}), see {log_dir / f'seed{seed}.log'}"
@@ -122,15 +116,18 @@ def main():
 
     done = [s for s in seeds if s not in failed]
     if done:
-        summary = summarize(run_root, done)
+        summary = summarize(run_root, done, kind)
         (run_root / "summary_over_seeds.json").write_text(json.dumps(summary, indent=2))
         print(f"\nEvaluation, mean ± std over {len(done)} seeds:")
-        print(f"  {'':16} {'PnL':>16} {'frac':>14} {'cost':>12}")
-        for policy in POLICIES:
-            m = summary[policy]
-            print(f"  {policy:16} {m['pnl_mean']['mean']:8.0f} ± {m['pnl_mean']['std']:<5.0f} "
-                  f"{m['mean_frac']['mean']:7.3f} ± {m['mean_frac']['std']:.3f} "
-                  f"{m['ep_cost']['mean']:6.3f} ± {m['ep_cost']['std']:.3f}")
+        metrics = KINDS[kind]["metrics"]
+        print(f"  {'':27}" + "".join(f"{m:>20}" for m in metrics))
+        for policy in KINDS[kind]["policies"]:
+            cells = []
+            for metric in metrics:
+                m = summary[policy][metric]
+                digits = 0 if abs(m["mean"]) >= 10 else 3
+                cells.append(f"{m['mean']:12.{digits}f} ± {m['std']:<5.{digits}f}")
+            print(f"  {policy:27}" + "".join(f"{c:>20}" for c in cells))
         print(f"\nSaved to {run_root}")
     sys.exit(1 if failed else 0)
 
