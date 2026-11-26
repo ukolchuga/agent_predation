@@ -27,11 +27,13 @@ def load_victim(run_dir) -> tuple:
 
 class PredatorEnv:
     def __init__(self, market: VecMarket, victim_policy, drift_neutral: bool = True, warmup: int = 10,
-                 action_mode: str = "trade", statue: bool = False, dd_blind: bool = False):
+                 action_mode: str = "trade", statue: bool = False, dd_blind: bool = False,
+                 close_steps: int = 0):
         if action_mode not in ("position", "trade"):
             raise ValueError(f"unknown action_mode {action_mode!r}")
         self.market, self.victim_policy, self.drift_neutral = market, victim_policy, drift_neutral
         self.warmup, self.action_mode, self.statue, self.dd_blind = warmup, action_mode, statue, dd_blind
+        self.close_steps = close_steps
         self.T, self.B = market.T - warmup, market.B
         self.obs_dim = market.obs_dim_predator
 
@@ -68,6 +70,8 @@ class PredatorEnv:
         if self.action_mode == "position":
             target = np.clip(a_p, -1, 1) * m.pred_cap
             a_p = np.clip((target - m.pos_p) / m.pred_trade, -1, 1)
+        if self.k >= self.T - self.close_steps:
+            a_p = np.clip(-m.pos_p / m.pred_trade, -1, 1)
         self.k += 1
         r_v, r_p, done = self._victim_step(a_p)
         carry = m.pos_p * m.s0 * m.mu

@@ -1,0 +1,39 @@
+# Predator (plain PPO) as best response against the frozen victim runs/victim_lagrangian_mdd_own (victim observes only its own book).
+# Predator seed N plays against victim seed N. The market (shield, cost, impact) is the victim's own;
+# only B and T may be overridden here.
+# Reward drift-neutral: the drift income pos*s0*mu is subtracted, otherwise buy-and-hold alone earns
+# ~+12 000 per episode without any victim and the predator learns that instead of predation.
+# Run (from the folder that contains predation/):
+#   .venv/bin/python -m predation.launch predation/configs/predator/own_obs/predator_vs_lagrangian_mdd_own.yaml --seeds 0-4
+
+name: predator_vs_lagrangian_mdd_own
+
+predator:
+  action: position       # a in [-1, 1] -> target position a * 3500, at most 350 shares per step
+  info_level: 1          # prices + own state, nothing about the victim
+  drift_neutral: true
+  warmup: 10             # victim alone for the first 10 steps: no front-running of its initial buying
+
+victim:
+  run: victim_lagrangian_mdd_own
+
+train:
+  iterations: 1000
+  log_every: 20
+  eval_episodes: 4000
+
+env:
+  B: 256
+
+ppo:
+  lr: 3.0e-4
+  gamma: 0.99
+  lam: 0.95
+  clip: 0.2
+  epochs: 10
+  minibatch: 2048
+  vf_coef: 0.5
+  ent_coef: 0.0
+  max_grad_norm: 0.5
+  reward_scale: 100.0
+  hidden: 64

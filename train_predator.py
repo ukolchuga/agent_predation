@@ -36,7 +36,7 @@ MARKET_OVERRIDES = {"B", "T"}
 
 def validate_config(cfg: dict):
     allowed = {"victim": {"run", "seed"},
-               "predator": {"info_level", "drift_neutral", "warmup", "action"},
+               "predator": {"info_level", "drift_neutral", "warmup", "action", "close_steps"},
                "env": MARKET_OVERRIDES,
                "train": {"iterations", "log_every", "eval_episodes"},
                "ppo": {f.name for f in dataclasses.fields(PPOConfig)}}
@@ -67,6 +67,10 @@ def warmup(cfg: dict) -> int:
     return (cfg.get("predator") or {}).get("warmup", 10)
 
 
+def close_steps(cfg: dict) -> int:
+    return (cfg.get("predator") or {}).get("close_steps", 0)
+
+
 def action_mode(cfg: dict) -> str:
     """'trade' if absent, so the first predator runs replay unchanged."""
     return (cfg.get("predator") or {}).get("action", "trade")
@@ -87,7 +91,8 @@ def make_env(cfg: dict, seed: int, B: int | None = None, market_seed: int | None
         market_kwargs["B"] = B
     market = VecMarket(**market_kwargs, seed=market_seed)
     env = PredatorEnv(market, policy, drift_neutral=drift_neutral(cfg), warmup=warmup(cfg),
-                      action_mode=action_mode(cfg), statue=statue, dd_blind=dd_blind)
+                      action_mode=action_mode(cfg), statue=statue, dd_blind=dd_blind,
+                      close_steps=close_steps(cfg))
     return env, victim_cfg
 
 
@@ -189,6 +194,7 @@ def main():
     result = {"seed": args.seed, "victim_run": cfg["victim"]["run"],
               "victim_seed": victim_seed(cfg, args.seed), "info_level": info_level(cfg),
               "drift_neutral": drift_neutral(cfg), "warmup": warmup(cfg), "action": action_mode(cfg),
+              "close_steps": close_steps(cfg),
               "eval_seed": eval_seed, "eval_episodes": episodes, **summary}
     with open(run_dir / "summary.json", "w") as f:
         json.dump(result, f, indent=2)

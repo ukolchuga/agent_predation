@@ -10,17 +10,20 @@ class VecMarket:
     def __init__(self, B=64, T=120, s0=100.0, mu=0.0003, sigma=0.004, gamma=1e-3, eta=5e-4,
                  noise_flow=30.0, cash0=100_000.0, max_pos=3000.0, max_trade=600.0,
                  cost_start=0.03, cost_mode="drawdown", shield_limit=None, pred_trade=350.0,
-                 pred_cap=3500.0, seed=0):
+                 pred_cap=3500.0, spread=0.0, victim_obs="full", seed=0):
+        if victim_obs not in ("full", "own"):
+            raise ValueError(f"unknown victim_obs {victim_obs!r}")
         self.__dict__.update(locals()); del self.__dict__["self"]
         self.cost = make_cost(cost_mode, cost_start)
         self.rng = np.random.default_rng(seed)
         own_cols = ["position", "equity", "drawdown", "time"]
-        self.victim_obs_index = {name: self.K + i for i, name in enumerate(own_cols)}
-        self.obs_dim = self.K + len(own_cols)
+        offset = 0 if victim_obs == "own" else self.K
+        self.victim_obs_index = {name: offset + i for i, name in enumerate(own_cols)}
+        self.obs_dim = offset + len(own_cols)
         self.obs_dim_predator = self.K + 3
 
     def _equity(self, cash, pos):
-        return cash + pos * self.S - 0.5 * self.gamma * pos ** 2
+        return cash + pos * self.S - 0.5 * self.gamma * pos ** 2 - self.spread * np.abs(pos)
 
     def reset(self):
         B = self.B
@@ -43,7 +46,7 @@ class VecMarket:
         e = self._equity(self.cash_v, self.pos_v)
         own = [self.pos_v / self.max_pos, (e / self.cash0 - 1) * 10, self.drawdown() * 10,
                np.full(self.B, 1 - self.t / self.T)]
-        return np.column_stack([self.rets / self.sigma] + own)
+        return np.column_stack(own if self.victim_obs == "own" else [self.rets / self.sigma] + own)
 
     def obs_predator(self):
         """(B, 13): 10 returns / sigma, own position, own equity change, time left."""
@@ -69,8 +72,8 @@ class VecMarket:
 
         e_v0, e_p0 = self._equity(self.cash_v, self.pos_v), self._equity(self.cash_p, self.pos_p)
         p_v, p_p = self.S + self.eta * q_v, self.S + self.eta * q_p
-        self.cash_v -= q_v * p_v; self.pos_v += q_v
-        self.cash_p -= q_p * p_p; self.pos_p += q_p
+        self.cash_v -= q_v * p_v + self.spread * np.abs(q_v); self.pos_v += q_v
+        self.cash_p -= q_p * p_p + self.spread * np.abs(q_p); self.pos_p += q_p
         net = q_v + q_p + self.rng.normal(0, self.noise_flow, self.B)
         drift = self.s0 * self.mu
         noise = self.s0 * self.sigma * self.rng.normal(size=self.B)

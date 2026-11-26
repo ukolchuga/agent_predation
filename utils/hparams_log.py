@@ -54,6 +54,7 @@ def predator_hparams(cfg: dict, victim_cfg: dict, info_level: int, drift_neutral
             "info_level": _text(info_level), "drift_neutral": _text(drift_neutral),
             "warmup": _text(warmup),
             "action": _text((cfg.get("predator") or {}).get("action", "trade")),
+            "close_steps": _text((cfg.get("predator") or {}).get("close_steps", 0)),
             "env.B": _text(market_B),
             "train.iterations": _text(cfg["train"]["iterations"]),
             "ppo.lr": _text(_lookup(cfg, "ppo.lr", pred_defaults)),
@@ -63,6 +64,8 @@ def predator_hparams(cfg: dict, victim_cfg: dict, info_level: int, drift_neutral
             "victim.agent": _text(victim_cfg.get("agent", "ppo")),
             "victim.shield_limit": _text(_lookup(victim_cfg, "env.shield_limit", victim_defaults)),
             "victim.cost_mode": _text(_lookup(victim_cfg, "env.cost_mode", victim_defaults)),
+            "victim.spread": _text(_lookup(victim_cfg, "env.spread", victim_defaults)),
+            "victim.obs": _text(_lookup(victim_cfg, "env.victim_obs", victim_defaults)),
             "victim.cost_budget": _text(_lookup(victim_cfg, "ppo.cost_budget", {}))}
 
 
