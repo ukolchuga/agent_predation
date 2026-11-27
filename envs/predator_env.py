@@ -25,6 +25,26 @@ def load_victim(run_dir) -> tuple:
     return policy, cfg
 
 
+class VictimMix:
+    """One of several victim policies per episode, at random."""
+
+    def __init__(self, policies: list, seed: int = 0):
+        self.policies, self.seed = policies, seed
+        self.rng = np.random.default_rng(seed)
+        self.which = None
+
+    def reset(self, B: int):
+        self.which = self.rng.integers(len(self.policies), size=B)
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        action = np.empty(len(obs))
+        for i, policy in enumerate(self.policies):
+            rows = self.which == i
+            if rows.any():
+                action[rows] = policy(obs[rows])
+        return action
+
+
 class PredatorEnv:
     def __init__(self, market: VecMarket, victim_policy, drift_neutral: bool = True, warmup: int = 10,
                  action_mode: str = "trade", statue: bool = False, dd_blind: bool = False,
@@ -39,6 +59,8 @@ class PredatorEnv:
 
     def reset(self):
         self.obs_v = self.market.reset()
+        if hasattr(self.victim_policy, "reset"):
+            self.victim_policy.reset(self.B)
         self.victim_cost = np.zeros(self.B)
         self.victim_mdd = np.zeros(self.B)
         self.drift_carry = np.zeros(self.B)

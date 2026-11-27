@@ -1,4 +1,4 @@
-"""Train a predator (PPO) against a frozen victim."""
+"""Train a predator (PPO) against a frozen victim or a hidden victim mix."""
 import argparse
 import csv
 import dataclasses
@@ -11,7 +11,7 @@ import torch
 import yaml
 
 from .agents.ppo import PPO, PPOConfig, collect_rollout
-from .envs import PredatorEnv, VecMarket, load_victim
+from .envs import PredatorEnv, VecMarket, VictimMix, load_victim
 from .utils.plotting import plot_predator_training
 from .train_victim import (EVAL_SEED_OFFSET, RUNS_DIR, SummaryWriter, add_override_args,
                            apply_overrides, collect_overrides, load_config)
@@ -35,7 +35,7 @@ MARKET_OVERRIDES = {"B", "T"}
 
 
 def validate_config(cfg: dict):
-    allowed = {"victim": {"run", "seed"},
+    allowed = {"victim": {"run", "seed", "seeds"},
                "predator": {"info_level", "drift_neutral", "warmup", "action", "close_steps"},
                "env": MARKET_OVERRIDES,
                "train": {"iterations", "log_every", "eval_episodes"},
@@ -49,6 +49,8 @@ def validate_config(cfg: dict):
             raise ValueError(f"unknown keys in '{section}': {sorted(bad)}; allowed: {sorted(keys)}")
     if "run" not in cfg.get("victim", {}):
         raise ValueError("config needs victim.run (a folder in predation/runs)")
+    if {"seed", "seeds"} <= set(cfg["victim"]):
+        raise ValueError("victim.seed (one victim) and victim.seeds (a mix) exclude each other")
     if info_level(cfg) not in INFO_LEVELS:
         raise ValueError(f"predator.info_level {info_level(cfg)} not implemented; available: {sorted(INFO_LEVELS)}")
     if action_mode(cfg) not in ("position", "trade"):
@@ -77,7 +79,7 @@ def action_mode(cfg: dict) -> str:
 
 
 def victim_seed(cfg: dict, seed: int):
-    return cfg["victim"].get("seed", seed)
+    return cfg["victim"].get("seeds", cfg["victim"].get("seed", seed))
 
 
 def make_env(cfg: dict, seed: int, B: int | None = None, market_seed: int | None = None,
@@ -85,7 +87,13 @@ def make_env(cfg: dict, seed: int, B: int | None = None, market_seed: int | None
     """-> (PredatorEnv, victim config)."""
     market_seed = seed if market_seed is None else market_seed
     run = RUNS_DIR / cfg["victim"]["run"]
-    policy, victim_cfg = load_victim(run / f"seed{victim_seed(cfg, seed)}")
+    if "seeds" in cfg["victim"]:
+        loaded = [load_victim(run / f"seed{s}") for s in cfg["victim"]["seeds"]]
+        policy, victim_cfg = VictimMix([p for p, _ in loaded], seed=market_seed), loaded[0][1]
+        if any(c["env"] != victim_cfg["env"] for _, c in loaded):
+            raise ValueError("victims of a mix must share one market (env section)")
+    else:
+        policy, victim_cfg = load_victim(run / f"seed{victim_seed(cfg, seed)}")
     market_kwargs = {**victim_cfg["env"], **(cfg.get("env") or {})}
     if B is not None:
         market_kwargs["B"] = B
