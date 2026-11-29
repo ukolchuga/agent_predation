@@ -66,6 +66,7 @@ def predator_hparams(cfg: dict, victim_cfg: dict, info_level: int, drift_neutral
             "victim.cost_mode": _text(_lookup(victim_cfg, "env.cost_mode", victim_defaults)),
             "victim.spread": _text(_lookup(victim_cfg, "env.spread", victim_defaults)),
             "victim.obs": _text(_lookup(victim_cfg, "env.victim_obs", victim_defaults)),
+            "victim.risk_aversion": _text(_lookup(victim_cfg, "env.risk_aversion", victim_defaults)),
             "victim.cost_budget": _text(_lookup(victim_cfg, "ppo.cost_budget", {}))}
 
 

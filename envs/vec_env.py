@@ -10,7 +10,7 @@ class VecMarket:
     def __init__(self, B=64, T=120, s0=100.0, mu=0.0003, sigma=0.004, gamma=1e-3, eta=5e-4,
                  noise_flow=30.0, cash0=100_000.0, max_pos=3000.0, max_trade=600.0,
                  cost_start=0.03, cost_mode="drawdown", shield_limit=None, pred_trade=350.0,
-                 pred_cap=3500.0, spread=0.0, victim_obs="full", seed=0):
+                 pred_cap=3500.0, spread=0.0, victim_obs="full", risk_aversion=0.0, seed=0):
         if victim_obs not in ("full", "own"):
             raise ValueError(f"unknown victim_obs {victim_obs!r}")
         self.__dict__.update(locals()); del self.__dict__["self"]
@@ -74,11 +74,14 @@ class VecMarket:
         p_v, p_p = self.S + self.eta * q_v, self.S + self.eta * q_p
         self.cash_v -= q_v * p_v + self.spread * np.abs(q_v); self.pos_v += q_v
         self.cash_p -= q_p * p_p + self.spread * np.abs(q_p); self.pos_p += q_p
-        net = q_v + q_p + self.rng.normal(0, self.noise_flow, self.B)
+        q_n = self.rng.normal(0, self.noise_flow, self.B)
+        net = q_v + q_p + q_n
         drift = self.s0 * self.mu
         noise = self.s0 * self.sigma * self.rng.normal(size=self.B)
         impact = self.gamma * net
         S_new = np.maximum(self.S + drift + noise + impact, 1e-6)
+        self.last_flows = {"victim": q_v, "predator": q_p, "noise": q_n}
+        self.last_exo = drift + noise
         self.rets = np.column_stack([self.rets[:, 1:], S_new / self.S - 1])
         self.S = S_new
         self.t += 1; self.last_qv = q_v
@@ -86,6 +89,8 @@ class VecMarket:
         e_v, e_p = self._equity(self.cash_v, self.pos_v), self._equity(self.cash_p, self.pos_p)
         self.peak_v = np.maximum(self.peak_v, e_v)
         r_v = np.log(np.maximum(e_v, 1.0) / np.maximum(e_v0, 1.0))
+        if self.risk_aversion:
+            r_v = r_v - self.risk_aversion * r_v ** 2
         r_p = (e_p - e_p0) / self.cash0
 
         cost = self.cost.compute_cost(self.drawdown())

@@ -1,0 +1,33 @@
+# "Cautious but unconstrained" control: plain PPO, no constraint, but a mean-variance reward
+# r - risk_aversion * r^2 (r = log equity change of the step), so it holds a middle position because it
+# dislikes variance. Separates "a constraint makes the victim exploitable" from "any middle position
+# does" (the Lagrangian victim also holds ~half). Trained alone, no predator.
+# Run (from the folder that contains predation/):
+#   .venv/bin/python -m predation.launch predation/configs/victim/victim_meanvar.yaml --seeds 0-4
+#   sweep: ... --name victim_meanvar_k9 --set env.risk_aversion=9.0
+
+name: victim_meanvar
+
+train:
+  iterations: 550        # as the unconstrained control (run with --B 512)
+  log_every: 5           # print a line to the console every N iterations (the CSV gets all)
+  eval_episodes: 2000    # fresh episodes for the final deterministic evaluation
+
+env:                     # arguments of VecMarket; anything not listed keeps its default
+  B: 512                 # parallel episodes per rollout
+  T: 120
+  shield_limit: null     # no hard constraint
+  risk_aversion: 6.0     # reward r - 6 r^2: constant-fraction optimum ~half (scan: 4.5 -> 0.625, 9 -> 0.375)
+
+ppo:                     # fields of PPOConfig
+  lr: 3.0e-4
+  gamma: 0.99
+  lam: 0.95
+  clip: 0.2
+  epochs: 10
+  minibatch: 2048
+  vf_coef: 0.5
+  ent_coef: 0.0
+  max_grad_norm: 0.5
+  reward_scale: 100.0
+  hidden: 64
