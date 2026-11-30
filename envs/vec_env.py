@@ -10,7 +10,9 @@ class VecMarket:
     def __init__(self, B=64, T=120, s0=100.0, mu=0.0003, sigma=0.004, gamma=1e-3, eta=5e-4,
                  noise_flow=30.0, cash0=100_000.0, max_pos=3000.0, max_trade=600.0,
                  cost_start=0.03, cost_mode="drawdown", shield_limit=None, pred_trade=350.0,
-                 pred_cap=3500.0, spread=0.0, victim_obs="full", risk_aversion=0.0, seed=0):
+                 pred_cap=3500.0, spread=0.0, victim_obs="full", risk_aversion=0.0, clearing="own", seed=0):
+        if clearing not in ("own", "uniform"):
+            raise ValueError(f"unknown clearing {clearing!r}")
         if victim_obs not in ("full", "own"):
             raise ValueError(f"unknown victim_obs {victim_obs!r}")
         self.__dict__.update(locals()); del self.__dict__["self"]
@@ -71,7 +73,10 @@ class VecMarket:
             np.clip(a_p, -1, 1) * self.pred_trade, -self.pred_cap - self.pos_p, self.pred_cap - self.pos_p)
 
         e_v0, e_p0 = self._equity(self.cash_v, self.pos_v), self._equity(self.cash_p, self.pos_p)
-        p_v, p_p = self.S + self.eta * q_v, self.S + self.eta * q_p
+        if self.clearing == "uniform":
+            p_v = p_p = self.S + self.eta * (q_v + q_p)
+        else:
+            p_v, p_p = self.S + self.eta * q_v, self.S + self.eta * q_p
         self.cash_v -= q_v * p_v + self.spread * np.abs(q_v); self.pos_v += q_v
         self.cash_p -= q_p * p_p + self.spread * np.abs(q_p); self.pos_p += q_p
         q_n = self.rng.normal(0, self.noise_flow, self.B)

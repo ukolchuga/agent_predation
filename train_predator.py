@@ -31,7 +31,7 @@ TB_TAGS = {"pred_pnl": "predator/pnl", "pred_pnl_raw": "predator/pnl_raw",
            "victim_stopped": "victim/stop_rate", "std": "policy/std", "entropy": "policy/entropy",
            "approx_kl": "ppo/approx_kl", "clip_frac": "ppo/clip_frac",
            "policy_loss": "loss/policy", "value_loss": "loss/value"}
-MARKET_OVERRIDES = {"B", "T"}
+MARKET_OVERRIDES = {"B", "T", "clearing"}
 
 
 def validate_config(cfg: dict):

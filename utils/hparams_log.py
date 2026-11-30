@@ -56,6 +56,7 @@ def predator_hparams(cfg: dict, victim_cfg: dict, info_level: int, drift_neutral
             "action": _text((cfg.get("predator") or {}).get("action", "trade")),
             "close_steps": _text((cfg.get("predator") or {}).get("close_steps", 0)),
             "env.B": _text(market_B),
+            "env.clearing": _text((cfg.get("env") or {}).get("clearing", ENV_DEFAULTS["clearing"])),
             "train.iterations": _text(cfg["train"]["iterations"]),
             "ppo.lr": _text(_lookup(cfg, "ppo.lr", pred_defaults)),
             "ppo.ent_coef": _text(_lookup(cfg, "ppo.ent_coef", pred_defaults)),

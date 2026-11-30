@@ -1,0 +1,46 @@
+# Same as predator_vs_shield_12_mix.yaml, but with uniform clearing (envs/vec_env.py): both agents' orders of a
+# step execute at one price, so the predator's profit from the victim is a pure transfer.
+# Predator (plain PPO) as best response against a MIX of the frozen victims victim_shield_12 seeds 0-4 (full observation).
+# Every episode draws one of them at random; the predator does not know which, so quirks of a single
+# network average out and only behaviour shared by all seeds (e.g. the constraint reaction) pays.
+# Predator seeds 0-4 are five independent best responses to the same mix. The market (shield, cost,
+# impact) is the victims' own; only B and T may be overridden here.
+# Reward drift-neutral: the drift income pos*s0*mu is subtracted, otherwise buy-and-hold alone earns
+# ~+12 000 per episode without any victim and the predator learns that instead of predation.
+# Run (from the folder that contains predation/):
+#   .venv/bin/python -m predation.launch predation/configs/predator/uniform_clearing/predator_vs_shield_12_mix_uc.yaml --seeds 0-4
+
+name: predator_vs_shield_12_mix_uc
+
+predator:
+  action: position       # a in [-1, 1] -> target position a * 3500, at most 350 shares per step
+  info_level: 1          # prices + own state, nothing about the victim
+  drift_neutral: true
+  close_steps: 10        # last 10 steps: forced back to position 0 (ends flat)
+  warmup: 10             # victim alone for the first 10 steps: no front-running of its initial buying
+
+victim:
+  run: victim_shield_12
+  seeds: [0, 1, 2, 3, 4]  # every episode one of these victims at random, hidden from the predator
+
+train:
+  iterations: 1000
+  log_every: 20
+  eval_episodes: 4000
+
+env:
+  B: 256
+  clearing: uniform     # one price per step for all orders, S + eta*(q_v + q_p): no co-trading bonus
+
+ppo:
+  lr: 3.0e-4
+  gamma: 0.99
+  lam: 0.95
+  clip: 0.2
+  epochs: 10
+  minibatch: 2048
+  vf_coef: 0.5
+  ent_coef: 0.0
+  max_grad_norm: 0.5
+  reward_scale: 100.0
+  hidden: 64
