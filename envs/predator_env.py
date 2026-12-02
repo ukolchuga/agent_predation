@@ -82,6 +82,8 @@ class PredatorEnv:
         else:
             a_v = self.victim_policy(self.obs_v)
         self.obs_v, r_v, cost_v, r_p, done = self.market.step(a_v, a_p)
+        if hasattr(self.victim_policy, "observe"):
+            self.victim_policy.observe(self.market, r_v, cost_v)
         self.victim_cost += cost_v
         self.victim_mdd = np.maximum(self.victim_mdd, self.market.drawdown())
         return r_v, r_p, done

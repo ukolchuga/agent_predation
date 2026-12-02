@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import train_predator, train_victim
+from . import train_cotrain, train_predator, train_victim
 from .train_victim import RUNS_DIR, add_override_args, apply_overrides, collect_overrides, load_config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -22,11 +22,13 @@ KINDS = {
                  "policies": ["no predator", "scripted", "trained predator", "trained predator (sampled)",
                               "trained predator vs statue", "trained predator vs dd-blind victim"],
                  "metrics": ["pred_pnl", "victim_pnl", "victim_mdd", "victim_stopped"]},
+    "cotrain": {"module": train_cotrain, "policies": train_cotrain.MATCHUPS,
+                "metrics": ["pred_pnl", "victim_pnl", "victim_cost", "victim_mdd"]},
 }
 
 
 def kind_of(cfg: dict) -> str:
-    return "predator" if "victim" in cfg else "victim"
+    return "cotrain" if "cotrain" in cfg else "predator" if "victim" in cfg else "victim"
 
 
 def parse_seeds(tokens: list[str]) -> list[int]:

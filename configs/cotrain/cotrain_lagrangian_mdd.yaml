@@ -1,0 +1,44 @@
+# Co-training (independent PPO): the max-DD Lagrangian victim and a predator learn together.
+# Run seed N: victim starts from victim_lagrangian_mdd seed N, predator from scratch; the predator is
+# present in every episode. Market and victim PPO settings come from the victim's own config.
+# Run (from the folder that contains predation/):
+#   .venv/bin/python -m predation.launch predation/configs/cotrain/cotrain_lagrangian_mdd.yaml --seeds 0-4
+# Control (same victim, same number of iterations, no predator):
+#   ... --name cotrain_lagrangian_mdd_calm --set cotrain.predator=false
+
+name: cotrain_lagrangian_mdd
+
+cotrain:
+  victim_run: victim_lagrangian_mdd
+  predator: true         # false = control: the victim trains on alone
+  scratch: false         # true = the victim also starts from new networks (victim_run: settings only)
+  victim_std: null       # e.g. 0.5 = reset the victim's policy std at the start; null = keep (~0.1)
+
+predator:                # as in configs/predator/uniform_clearing/
+  action: position
+  info_level: 1
+  drift_neutral: true
+  close_steps: 10
+  warmup: 10
+
+train:
+  iterations: 1000
+  log_every: 20
+  eval_episodes: 4000
+
+env:
+  B: 256
+  clearing: uniform
+
+ppo:                     # predator
+  lr: 3.0e-4
+  gamma: 0.99
+  lam: 0.95
+  clip: 0.2
+  epochs: 10
+  minibatch: 2048
+  vf_coef: 0.5
+  ent_coef: 0.0
+  max_grad_norm: 0.5
+  reward_scale: 100.0
+  hidden: 64
