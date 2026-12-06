@@ -51,9 +51,10 @@ def load_start(cfg: dict, seed: int) -> tuple:
     """-> (victim at the end of its run, market config); victim PPO settings come from model.pt."""
     start_dir = RUNS_DIR / cfg["cotrain"]["victim_run"] / f"seed{seed}"
     victim_cfg = load_config(start_dir / "config.yaml")
-    if victim_cfg.get("agent") != "lagrangian":
-        raise ValueError(f"{start_dir} is not a PPO-Lagrangian victim")
-    agent_cls, agent_cfg, _ = AGENTS["lagrangian"]
+    kind = victim_cfg.get("agent", "ppo")
+    if kind == "ppo" and victim_cfg["env"].get("shield_limit") is None:
+        raise ValueError(f"{start_dir} is an unconstrained victim: nothing to co-train against")
+    agent_cls, agent_cfg, _ = AGENTS[kind]
     market = {**victim_cfg["env"], **(cfg.get("env") or {})}
     victim_ppo = torch.load(start_dir / "model.pt", weights_only=False)["cfg"]
     victim = agent_cls(VecMarket(**{**market, "B": 1}).obs_dim, agent_cfg(**victim_ppo))
