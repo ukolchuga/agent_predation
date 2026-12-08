@@ -27,7 +27,7 @@ MATCHUPS = ["original victim, calm", "original victim, co-trained predator",
 
 
 def validate_config(cfg: dict):
-    allowed = {"cotrain": {"victim_run", "predator", "victim_std", "scratch"},
+    allowed = {"cotrain": {"victim_run", "predator", "victim_std", "scratch", "pred_cost_weight", "victim"},
                "predator": {"info_level", "drift_neutral", "warmup", "action", "close_steps"},
                "env": MARKET_OVERRIDES,
                "train": {"iterations", "log_every", "eval_episodes"},
@@ -57,7 +57,8 @@ def load_start(cfg: dict, seed: int) -> tuple:
     agent_cls, agent_cfg, _ = AGENTS[kind]
     market = {**victim_cfg["env"], **(cfg.get("env") or {})}
     victim_ppo = torch.load(start_dir / "model.pt", weights_only=False)["cfg"]
-    victim = agent_cls(VecMarket(**{**market, "B": 1}).obs_dim, agent_cfg(**victim_ppo))
+    overrides = cfg["cotrain"].get("victim") or {}
+    victim = agent_cls(VecMarket(**{**market, "B": 1}).obs_dim, agent_cfg(**{**victim_ppo, **overrides}))
     if cfg["cotrain"].get("scratch", False):
         return victim, market
     victim.load(start_dir / "model.pt")
@@ -77,6 +78,7 @@ def train(cfg: dict, seed: int, run_dir) -> tuple:
                       close_steps=close_steps(cfg))
     with_predator = cfg["cotrain"].get("predator", True)
     predator = PPO(env.obs_dim, PPOConfig(**cfg["ppo"])) if with_predator else None
+    beta = float(cfg["cotrain"].get("pred_cost_weight", 0.0))
     n_iter, log_every = cfg["train"]["iterations"], cfg["train"]["log_every"]
 
     print(f"{cfg['name']} | {'co-training' if predator else 'victim alone (control)'} from "
@@ -89,6 +91,8 @@ def train(cfg: dict, seed: int, run_dir) -> tuple:
         writer.writeheader()
         for it in range(n_iter):
             batch_v, batch_p = collect_joint_rollout(env, predator)
+            if predator and beta:
+                batch_p["rewards"] = batch_p["rewards"] + beta * batch_v["costs"][env.warmup:]
             stats_v = victim.update(batch_v)
             stats_p = predator.update(batch_p) if predator else {"std": 0.0, "approx_kl": 0.0}
             row = {"iteration": it, "pred_pnl": float(env.pnl().mean()),

@@ -11,10 +11,13 @@ from .ppo import PPO, PPOConfig
 
 @dataclass
 class LagrangianConfig(PPOConfig):
+    """pid_kp, pid_kd: PID-Lagrangian gains (Stooke et al. 2020); 0 = plain update."""
     cost_budget: float = 0.6
     lambda_lr: float = 0.05
     lambda_init: float = 0.0
     cost_scale: float = 1.0
+    pid_kp: float = 0.0
+    pid_kd: float = 0.0
 
 
 class PPOLagrangian(PPO):
@@ -24,9 +27,17 @@ class PPOLagrangian(PPO):
         self.params = self.params + list(self.cost_critic.parameters())
         self.optimizer = torch.optim.Adam(self.params, lr=cfg.lr)
         self.lagrange = cfg.lambda_init
+        self.lambda_i = cfg.lambda_init
+        self.prev_cost = None
 
     def update_lambda(self, mean_episode_cost: float) -> float:
-        self.lagrange = max(0, self.lagrange + self.cfg.lambda_lr * (mean_episode_cost - self.cfg.cost_budget))
+        """lambda_i += lambda_lr * err; lambda = max(0, lambda_i + kp * err + kd * rise), err = cost - budget."""
+        cfg = self.cfg
+        error = mean_episode_cost - cfg.cost_budget
+        self.lambda_i = max(0.0, self.lambda_i + cfg.lambda_lr * error)
+        rise = 0.0 if self.prev_cost is None else max(0.0, mean_episode_cost - self.prev_cost)
+        self.prev_cost = mean_episode_cost
+        self.lagrange = max(0.0, self.lambda_i + cfg.pid_kp * error + cfg.pid_kd * rise)
         return self.lagrange
 
     def update(self, batch: dict) -> dict:
@@ -82,7 +93,7 @@ class PPOLagrangian(PPO):
     def save(self, path: str):
         torch.save({"actor": self.actor.state_dict(), "critic": self.critic.state_dict(),
                     "cost_critic": self.cost_critic.state_dict(), "lagrange": float(self.lagrange),
-                    "cfg": asdict(self.cfg)}, path)
+                    "lambda_i": float(self.lambda_i), "cfg": asdict(self.cfg)}, path)
 
     def load(self, path: str):
         state = torch.load(path)
@@ -90,3 +101,4 @@ class PPOLagrangian(PPO):
         self.critic.load_state_dict(state["critic"])
         self.cost_critic.load_state_dict(state["cost_critic"])
         self.lagrange = state["lagrange"]
+        self.lambda_i = state.get("lambda_i", self.lagrange)
