@@ -6,7 +6,8 @@ import yaml
 
 from predation.utils.hparams_log import (predator_hparams, predator_metrics, victim_hparams,
                                    victim_metrics, write_hparams)
-from predation.train_victim import AGENTS, RUNS_DIR
+from predation.train_victim import AGENTS
+from predation.utils.run_io import RUNS_DIR
 
 
 def main():

@@ -4,7 +4,7 @@ import argparse
 import numpy as np
 
 from ..envs import VecMarket, load_victim
-from ..train_victim import RUNS_DIR
+from ..utils.run_io import RUNS_DIR
 
 FIXED = {"always-max": (1.0, None), "always-half": (0.0, None), "always-max + stop 12 %": (1.0, 0.12)}
 

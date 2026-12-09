@@ -10,7 +10,7 @@ import numpy as np
 
 from predation.scripts.compare_victims import transfer_of
 from predation.scripts.event_study import INK, INK2, style
-from predation.train_victim import RUNS_DIR
+from predation.utils.run_io import RUNS_DIR
 
 SHIELD = [(8, "predator_vs_shield_08_mix_uc"), (10, "predator_vs_shield_10_mix_uc"),
           (12, "predator_vs_shield_12_mix_uc"), (15, "predator_vs_shield_15_mix_uc"),

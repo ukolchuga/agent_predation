@@ -10,9 +10,8 @@ import numpy as np
 import yaml
 
 from predation.scripts.event_study import COLORS, GRID, INK, INK2, label_of, play, style
-from predation.scripts.payment_decomposition import load_predator
-from predation.train_predator import make_env
-from predation.train_victim import RUNS_DIR
+from predation.train_predator import load_predator, make_env
+from predation.utils.run_io import RUNS_DIR
 
 LABELS_EXTRA = {"_vs_lagrangian_mix": "Lagrangian, per-step cost", "_vs_lagrangian_mdd_": "Lagrangian, max-DD cost"}
 

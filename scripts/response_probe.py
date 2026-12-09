@@ -5,7 +5,7 @@ import json
 import numpy as np
 
 from predation.envs import VecMarket, load_victim
-from predation.train_victim import RUNS_DIR
+from predation.utils.run_io import RUNS_DIR
 
 MASKS = ["full", "dd-blind", "price-blind"]
 PUSH_STEPS = 10

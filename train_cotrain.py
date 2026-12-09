@@ -1,9 +1,5 @@
 """Co-training (IPPO): victim and predator learn together. model.pt = victim, predator.pt = predator."""
-import argparse
-import csv
-import dataclasses
 import json
-import sys
 import time
 
 import numpy as np
@@ -12,12 +8,12 @@ import yaml
 
 from .agents.ippo import LearningVictim, collect_joint_rollout
 from .agents.ppo import PPO, PPOConfig
-from .envs import PredatorEnv, VecMarket
-from .train_predator import (INFO_LEVELS, MARKET_OVERRIDES, action_mode, close_steps, drift_neutral, evaluate,
-                             info_level, warmup)
-from .train_victim import (AGENTS, EVAL_SEED_OFFSET, RUNS_DIR, SummaryWriter, add_override_args,
-                           apply_overrides, collect_overrides, load_config)
+from .envs import VecMarket
+from .train_predator import PREDATOR_SECTIONS, check_predator, evaluate, predator_env
+from .train_victim import AGENTS
+from .utils.config import check_sections, load_config, parse_cli
 from .utils.plotting import plot_cotraining
+from .utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR, TrainingLog, prepare_run_dir, seed_everything
 
 LOG_FIELDS = ["iteration", "pred_pnl", "pred_mean_pos", "pred_std", "pred_kl",
               "victim_pnl", "victim_frac", "victim_cost", "victim_mdd", "victim_stopped", "lagrange", "victim_std",
@@ -27,24 +23,11 @@ MATCHUPS = ["original victim, calm", "original victim, co-trained predator",
 
 
 def validate_config(cfg: dict):
-    allowed = {"cotrain": {"victim_run", "predator", "victim_std", "scratch", "pred_cost_weight", "victim"},
-               "predator": {"info_level", "drift_neutral", "warmup", "action", "close_steps"},
-               "env": MARKET_OVERRIDES,
-               "train": {"iterations", "log_every", "eval_episodes"},
-               "ppo": {f.name for f in dataclasses.fields(PPOConfig)}}
-    unknown = set(cfg) - set(allowed) - {"name"}
-    if unknown:
-        raise ValueError(f"unknown config sections: {sorted(unknown)}")
-    for section, keys in allowed.items():
-        bad = set(cfg.get(section, {}) or {}) - keys
-        if bad:
-            raise ValueError(f"unknown keys in '{section}': {sorted(bad)}; allowed: {sorted(keys)}")
+    check_sections(cfg, {"cotrain": {"victim_run", "predator", "victim_std", "scratch", "pred_cost_weight", "victim"},
+                         **PREDATOR_SECTIONS})
     if "victim_run" not in cfg.get("cotrain", {}):
         raise ValueError("config needs cotrain.victim_run (a folder in predation/runs)")
-    if info_level(cfg) not in INFO_LEVELS:
-        raise ValueError(f"predator.info_level {info_level(cfg)} not implemented")
-    if action_mode(cfg) not in ("position", "trade"):
-        raise ValueError(f"predator.action must be 'position' or 'trade', got {action_mode(cfg)!r}")
+    check_predator(cfg)
 
 
 def load_start(cfg: dict, seed: int) -> tuple:
@@ -70,12 +53,9 @@ def load_start(cfg: dict, seed: int) -> tuple:
 
 
 def train(cfg: dict, seed: int, run_dir) -> tuple:
-    torch.manual_seed(seed)
-    np.random.seed(seed)
+    seed_everything(seed)
     victim, market_kwargs = load_start(cfg, seed)
-    env = PredatorEnv(VecMarket(**market_kwargs, seed=seed), LearningVictim(victim),
-                      drift_neutral=drift_neutral(cfg), warmup=warmup(cfg), action_mode=action_mode(cfg),
-                      close_steps=close_steps(cfg))
+    env = predator_env(cfg, VecMarket(**market_kwargs, seed=seed), LearningVictim(victim))
     with_predator = cfg["cotrain"].get("predator", True)
     predator = PPO(env.obs_dim, PPOConfig(**cfg["ppo"])) if with_predator else None
     beta = float(cfg["cotrain"].get("pred_cost_weight", 0.0))
@@ -84,11 +64,8 @@ def train(cfg: dict, seed: int, run_dir) -> tuple:
     print(f"{cfg['name']} | {'co-training' if predator else 'victim alone (control)'} from "
           f"{cfg['cotrain']['victim_run']} | seed {seed} | {n_iter} iterations x {env.B} episodes -> {run_dir}")
     print(f"{'iter':>5} {'predPnL':>8} {'vicPnL':>8} {'frac':>6} {'cost':>6} {'lambda':>7} {'pStd':>6} {'vStd':>6} {'time':>6}")
-    tb = SummaryWriter(log_dir=str(run_dir), flush_secs=5) if SummaryWriter else None
     t0 = time.time()
-    with open(run_dir / "log.csv", "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=LOG_FIELDS)
-        writer.writeheader()
+    with TrainingLog(run_dir, LOG_FIELDS, {key: f"cotrain/{key}" for key in LOG_FIELDS[1:-1]}) as log:
         for it in range(n_iter):
             batch_v, batch_p = collect_joint_rollout(env, predator)
             if predator and beta:
@@ -103,17 +80,11 @@ def train(cfg: dict, seed: int, run_dir) -> tuple:
                    "victim_stopped": float(env.market.stopped.mean()),
                    "lagrange": float(stats_v.get("lagrange", 0.0)), "victim_std": stats_v["std"],
                    "victim_kl": stats_v["approx_kl"], "time_s": time.time() - t0}
-            writer.writerow(row)
-            f.flush()
-            if tb:
-                for key in LOG_FIELDS[1:-1]:
-                    tb.add_scalar(f"cotrain/{key}", row[key], it)
+            log.write(it, row)
             if it % log_every == 0 or it == n_iter - 1:
                 print(f"{it:5d} {row['pred_pnl']:8.0f} {row['victim_pnl']:8.0f} {row['victim_frac']:6.3f} "
                       f"{row['victim_cost']:6.3f} {row['lagrange']:7.3f} {row['pred_std']:6.3f} "
                       f"{row['victim_std']:6.3f} {row['time_s']:5.0f}s", flush=True)
-    if tb:
-        tb.close()
     victim.save(run_dir / "model.pt")
     if predator:
         predator.save(run_dir / "predator.pt")
@@ -121,21 +92,10 @@ def train(cfg: dict, seed: int, run_dir) -> tuple:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Train victim and predator together (independent PPO).")
-    parser.add_argument("config", help="path to a YAML config, e.g. predation/configs/cotrain/cotrain_lagrangian_mdd.yaml")
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--force", action="store_true", help="overwrite an existing run directory")
-    add_override_args(parser)
-    args = parser.parse_args()
-
-    cfg = apply_overrides(load_config(args.config), collect_overrides(args))
+    args, cfg = parse_cli("Train victim and predator together (independent PPO).",
+                          "predation/configs/cotrain/cotrain_lagrangian_mdd.yaml")
     validate_config(cfg)
-    run_dir = RUNS_DIR / cfg["name"] / f"seed{args.seed}"
-    if run_dir.exists() and not args.force:
-        sys.exit(f"{run_dir} already exists; use --force to overwrite")
-    run_dir.mkdir(parents=True, exist_ok=True)
-    for old in run_dir.glob("events.out.tfevents.*"):
-        old.unlink()
+    run_dir = prepare_run_dir(cfg["name"], args.seed, args.force)
     _, market = load_start(cfg, args.seed)
     with open(run_dir / "config.yaml", "w") as f:
         agent = load_config(RUNS_DIR / cfg["cotrain"]["victim_run"] / f"seed{args.seed}" / "config.yaml").get("agent", "ppo")

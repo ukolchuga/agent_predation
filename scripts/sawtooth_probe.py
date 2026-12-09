@@ -7,7 +7,7 @@ import numpy as np
 
 from predation.envs import VecMarket, load_victim
 from predation.scripts.compare_victims import transfer_of
-from predation.train_victim import RUNS_DIR
+from predation.utils.run_io import RUNS_DIR
 
 WARMUP, CLOSE = 10, 10
 PERIODS = [4, 8, 12, 20, 40]

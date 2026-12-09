@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy as np
 
 from . import train_cotrain, train_predator, train_victim
-from .train_victim import RUNS_DIR, add_override_args, apply_overrides, collect_overrides, load_config
+from .utils.config import add_override_args, apply_overrides, collect_overrides, load_config
+from .utils.run_io import RUNS_DIR
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = "predation/configs/victim/victim_unconstrained.yaml"

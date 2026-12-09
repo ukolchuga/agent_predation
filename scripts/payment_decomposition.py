@@ -3,22 +3,13 @@ import argparse
 import json
 
 import numpy as np
-import torch
 import yaml
 
-from predation.agents.ppo import PPO, PPOConfig
-from predation.train_predator import make_env
-from predation.train_victim import EVAL_SEED_OFFSET, RUNS_DIR
+from predation.train_predator import load_predator, make_env
+from predation.utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR
 
 AGENTS = {"victim": ("cash_v", "pos_v"), "predator": ("cash_p", "pos_p")}
 SOURCES = ["drift", "price noise", "victim", "predator", "noise", "shared price", "residual"]
-
-
-def load_predator(run_dir, obs_dim: int):
-    state = torch.load(run_dir / "model.pt", weights_only=False)
-    agent = PPO(obs_dim, PPOConfig(**state["cfg"]))
-    agent.actor.load_state_dict(state["actor"])
-    return lambda o: agent.act(o, deterministic=True)[1].numpy()
 
 
 def decompose(cfg: dict, seed: int, episodes: int, predator=None) -> dict:

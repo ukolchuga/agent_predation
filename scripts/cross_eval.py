@@ -3,9 +3,9 @@ import argparse
 
 import numpy as np
 
-from ..agents.ppo import PPO, PPOConfig
-from ..train_predator import evaluate, make_env
-from ..train_victim import EVAL_SEED_OFFSET, RUNS_DIR, load_config
+from ..train_predator import evaluate, load_predator, make_env
+from ..utils.config import load_config
+from ..utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR
 
 
 def cross_eval(predator_run: str, victim_run: str, pred_seeds, victim_seeds, episodes: int) -> list:
@@ -14,9 +14,7 @@ def cross_eval(predator_run: str, victim_run: str, pred_seeds, victim_seeds, epi
         cfg = load_config(RUNS_DIR / predator_run / f"seed{seed}" / "config.yaml")
         cfg["victim"] = {"run": victim_run, "seeds": list(victim_seeds)}
         env, _ = make_env(cfg, seed, B=1)
-        agent = PPO(env.obs_dim, PPOConfig(**cfg["ppo"]))
-        agent.load(RUNS_DIR / predator_run / f"seed{seed}" / "model.pt")
-        policy = lambda o: agent.act(o, deterministic=True)[1].numpy()
+        policy = load_predator(RUNS_DIR / predator_run / f"seed{seed}", env.obs_dim)
         rows.append(evaluate(policy, cfg, seed, episodes, seed + EVAL_SEED_OFFSET))
     return rows
 

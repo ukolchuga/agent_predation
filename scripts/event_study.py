@@ -9,9 +9,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import yaml
 
-from predation.scripts.payment_decomposition import load_predator
-from predation.train_predator import close_steps, make_env
-from predation.train_victim import EVAL_SEED_OFFSET, RUNS_DIR
+from predation.train_predator import load_predator, make_env, setting
+from predation.utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR
 
 WINDOW = 5
 BEFORE, AFTER = 5, 30
@@ -78,7 +77,7 @@ def study(run: str, seeds, episodes: int, sell: float) -> dict:
         env, _ = make_env(cfg, seed, B=1)
         predator = load_predator(run_dir, env.obs_dim)
         warmup = env.warmup
-        last = env.market.T - close_steps(cfg) - AFTER
+        last = env.market.T - setting(cfg, "close_steps") - AFTER
         act = play(cfg, seed, episodes, predator)
         onset = find_events(act["pos_p"], sell, warmup + BEFORE, last)
         hold = np.where(onset >= 0, onset, 10 ** 6)

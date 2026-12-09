@@ -13,7 +13,7 @@ import torch.nn as nn
 from predation.envs import VecMarket, load_victim
 from predation.scripts.compare_victims import transfer_of
 from predation.scripts.event_study import COLORS, INK, INK2, style
-from predation.train_victim import RUNS_DIR
+from predation.utils.run_io import RUNS_DIR
 
 WARMUP = 10
 NAMES = {"victim_shield_12": "shield 12%", "victim_lagrangian_mdd": "Lagrangian, max-DD cost",
