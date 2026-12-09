@@ -30,6 +30,7 @@ train_victim.py           train one victim, one seed: config -> runs/<name>/seed
 train_predator.py         train a predator (best response) against a frozen victim or victim mix
 train_cotrain.py          victim and predator learn together (independent PPO)
 launch.py                 several seeds in parallel + mean/std over seeds (picks the script by config)
+reproduce.py              the main results from scratch, stage by stage, + the results table
 EXPERIMENTS.md            experiment log E0..: date, config, training time, results, conclusion
 
 envs/vec_env.py           vectorised two-agent market (impact, liquidation-value equity, clearing rule)
@@ -94,3 +95,27 @@ predation/scripts/server/train_on_server.sh --seeds 0-4 --iterations 150
 Each run writes `config.yaml`, `log.csv`, `model.pt`, `summary.json`, `training.png` and
 TensorBoard events; `launch` adds `summary_over_seeds.json`. Same seed on the same machine
 gives identical results.
+
+## Reproducing the main results
+
+```bash
+.venv/bin/python -m predation.reproduce --check      # every recipe vs config.yaml of the original runs
+.venv/bin/python -m predation.reproduce --quick      # whole chain with tiny runs (quick_*), ~20 min on a laptop
+.venv/bin/python -m predation.reproduce              # everything, 5 seeds; finished runs are skipped
+.venv/bin/python -m predation.reproduce --stage table
+```
+
+Stages (`--stage`, in order; `--dry-run` prints the commands):
+
+| stage | runs | result |
+|---|---|---|
+| `victims` | unconstrained, shield 12 %, Lagrangian b 0.025, mean-variance κ 6, Lagrangian b 0.010 (caution control) | trained victims |
+| `frozen` | best responses vs the first four (hidden mix, uniform clearing) + payments | E15: transfer per victim type |
+| `cotrain` | Lagrangian co-trained (E35), shield co-trained (E38), shield trained on alone (control) | co-trained victims |
+| `respond` | fresh best responses vs the caution control and the three runs above | E35–E38: defence at equal calm profit |
+| `per_victim` | best responses to single victim seeds (3 predator seeds each) | E41/E45: per-victim defence |
+| `table` | reads the runs, writes `runs/main_results.json` | calm profit, transfer (mix, per victim), cost under attack |
+
+Approximate times on 5 cores: victims ~1 h, frozen ~2.5 h, cotrain ~6 h, respond ~2.5 h, per_victim ~12 h.
+Library versions are pinned in `requirements.txt` (Python 3.14). Same seed on the same machine gives
+identical results; another CPU or library version gives close, not identical, numbers.
