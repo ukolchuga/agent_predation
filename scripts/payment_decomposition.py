@@ -31,7 +31,7 @@ def decompose(cfg: dict, seed: int, episodes: int, predator=None) -> dict:
     def step(a_v, a_p=None):
         e0 = {a: m._equity(getattr(m, c), getattr(m, p)) for a, (c, p) in AGENTS.items()}
         result = market_step(a_v, a_p)
-        drift = m.s0 * m.mu
+        drift = m.s0 * m.last_mu
         for a, (c, p) in AGENTS.items():
             pos, parts = getattr(m, p), out[a]
             parts["drift"] += pos * drift

@@ -98,7 +98,7 @@ class PredatorEnv:
             a_p = np.clip(-m.pos_p / m.pred_trade, -1, 1)
         self.k += 1
         r_v, r_p, done = self._victim_step(a_p)
-        carry = m.pos_p * m.s0 * m.mu
+        carry = m.pos_p * m.s0 * m.last_mu
         self.drift_carry += carry
         if self.drift_neutral:
             r_p = r_p - carry / m.cash0
