@@ -7,6 +7,7 @@ import torch
 import yaml
 
 from .agents.ippo import LearningVictim, collect_joint_rollout
+from .agents.lola import lola_weights
 from .agents.ppo import PPO, PPOConfig
 from .envs import VecMarket
 from .train_predator import PREDATOR_SECTIONS, check_predator, evaluate, predator_env
@@ -23,7 +24,7 @@ MATCHUPS = ["original victim, calm", "original victim, co-trained predator",
 
 
 def validate_config(cfg: dict):
-    check_sections(cfg, {"cotrain": {"victim_run", "predator", "victim_std", "scratch", "pred_cost_weight", "victim"},
+    check_sections(cfg, {"cotrain": {"victim_run", "predator", "victim_std", "scratch", "pred_cost_weight", "victim", "lola"},
                          **PREDATOR_SECTIONS})
     if "victim_run" not in cfg.get("cotrain", {}):
         raise ValueError("config needs cotrain.victim_run (a folder in predation/runs)")
@@ -59,6 +60,8 @@ def train(cfg: dict, seed: int, run_dir) -> tuple:
     with_predator = cfg["cotrain"].get("predator", True)
     predator = PPO(env.obs_dim, PPOConfig(**cfg["ppo"])) if with_predator else None
     beta = float(cfg["cotrain"].get("pred_cost_weight", 0.0))
+    lola = cfg["cotrain"].get("lola") or {}
+    eta = float(lola.get("eta", 0.0))
     n_iter, log_every = cfg["train"]["iterations"], cfg["train"]["log_every"]
 
     print(f"{cfg['name']} | {'co-training' if predator else 'victim alone (control)'} from "
@@ -70,6 +73,9 @@ def train(cfg: dict, seed: int, run_dir) -> tuple:
             batch_v, batch_p = collect_joint_rollout(env, predator)
             if predator and beta:
                 batch_p["rewards"] = batch_p["rewards"] + beta * batch_v["costs"][env.warmup:]
+            if predator and eta:
+                w = lola_weights(victim, predator, batch_v, batch_p, env.warmup, env.close_steps)
+                batch_p["extra_adv"] = eta * (w[:, torch.randperm(env.B)] if lola.get("placebo") else w)
             stats_v = victim.update(batch_v)
             stats_p = predator.update(batch_p) if predator else {"std": 0.0, "approx_kl": 0.0}
             row = {"iteration": it, "pred_pnl": float(env.pnl().mean()),

@@ -64,6 +64,8 @@ class PPO:
         adv = adv.flatten()
         critics = {name: (net, ret.flatten()) for name, (net, ret) in critics.items()}
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+        if "extra_adv" in batch:
+            adv = adv + batch["extra_adv"].flatten()
 
         n = obs.shape[0]
         stats = {k: [] for k in ["policy_loss", *critics, "entropy", "approx_kl", "clip_frac"]}
