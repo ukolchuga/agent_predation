@@ -1,0 +1,6 @@
+line-length = 120
+extend-exclude = ["runs", "thesis", "scripts/server"]
+
+[lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E741"]

@@ -1,6 +1,5 @@
 """TensorBoard HParams entry per run."""
 import dataclasses
-import inspect
 from pathlib import Path
 
 from torch.utils.tensorboard import SummaryWriter
@@ -9,11 +8,10 @@ from torch.utils.tensorboard.summary import hparams
 from ..agents.ppo import PPOConfig
 from ..envs import VecMarket
 
-VICTIM_COLUMNS = ["name", "agent", "seed", "env.spread", "env.victim_obs", "env.risk_aversion", "env.cost_mode", "env.cost_start", "env.shield_limit",
-                  "env.B", "env.T", "train.iterations", "ppo.lr", "ppo.cost_budget",
-                  "ppo.lambda_lr", "ppo.cost_scale"]
-ENV_DEFAULTS = {k: p.default for k, p in inspect.signature(VecMarket.__init__).parameters.items()
-                if p.default is not inspect.Parameter.empty}
+VICTIM_COLUMNS = ["name", "agent", "seed", "env.spread", "env.victim_obs", "env.risk_aversion",
+                  "env.cost_mode", "env.cost_start", "env.shield_limit", "env.B", "env.T",
+                  "train.iterations", "ppo.lr", "ppo.cost_budget", "ppo.lambda_lr", "ppo.cost_scale"]
+ENV_DEFAULTS = {f.name: f.default for f in dataclasses.fields(VecMarket)}
 
 
 def _text(value) -> str:
@@ -78,7 +76,8 @@ def predator_metrics(summary: dict) -> dict:
             "result/pred_pnl_sampled": summary["trained predator (sampled)"]["pred_pnl"],
             "result/pred_pnl_scripted": summary["scripted"]["pred_pnl"],
             "result/pred_pnl_vs_statue": summary.get("trained predator vs statue", {}).get("pred_pnl", float("nan")),
-            "result/pred_pnl_vs_dd_blind": summary.get("trained predator vs dd-blind victim", {}).get("pred_pnl", float("nan")),
+            "result/pred_pnl_vs_dd_blind": summary.get("trained predator vs dd-blind victim", {}).get("pred_pnl",
+                                                                                                    float("nan")),
             "result/victim_pnl_loss": calm["victim_pnl"] - trained["victim_pnl"],
             "result/victim_stop_rate": trained["victim_stopped"],
             "result/victim_mdd": trained["victim_mdd"]}

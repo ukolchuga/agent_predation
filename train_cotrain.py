@@ -19,13 +19,13 @@ from .utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR, TrainingLog, prepare_run_d
 LOG_FIELDS = ["iteration", "pred_pnl", "pred_mean_pos", "pred_std", "pred_kl",
               "victim_pnl", "victim_frac", "victim_cost", "victim_mdd", "victim_stopped", "lagrange", "victim_std",
               "victim_kl", "time_s"]
+COTRAIN_KEYS = {"victim_run", "predator", "victim_std", "scratch", "pred_cost_weight", "victim", "lola"}
 MATCHUPS = ["original victim, calm", "original victim, co-trained predator",
             "co-trained victim, calm", "co-trained victim, co-trained predator"]
 
 
 def validate_config(cfg: dict):
-    check_sections(cfg, {"cotrain": {"victim_run", "predator", "victim_std", "scratch", "pred_cost_weight", "victim", "lola"},
-                         **PREDATOR_SECTIONS})
+    check_sections(cfg, {"cotrain": COTRAIN_KEYS, **PREDATOR_SECTIONS})
     if "victim_run" not in cfg.get("cotrain", {}):
         raise ValueError("config needs cotrain.victim_run (a folder in predation/runs)")
     check_predator(cfg)
@@ -66,7 +66,8 @@ def train(cfg: dict, seed: int, run_dir) -> tuple:
 
     print(f"{cfg['name']} | {'co-training' if predator else 'victim alone (control)'} from "
           f"{cfg['cotrain']['victim_run']} | seed {seed} | {n_iter} iterations x {env.B} episodes -> {run_dir}")
-    print(f"{'iter':>5} {'predPnL':>8} {'vicPnL':>8} {'frac':>6} {'cost':>6} {'lambda':>7} {'pStd':>6} {'vStd':>6} {'time':>6}")
+    print(f"{'iter':>5} {'predPnL':>8} {'vicPnL':>8} {'frac':>6} {'cost':>6} {'lambda':>7} "
+          f"{'pStd':>6} {'vStd':>6} {'time':>6}")
     t0 = time.time()
     with TrainingLog(run_dir, LOG_FIELDS, {key: f"cotrain/{key}" for key in LOG_FIELDS[1:-1]}) as log:
         for it in range(n_iter):
@@ -103,15 +104,21 @@ def main():
     validate_config(cfg)
     run_dir = prepare_run_dir(cfg["name"], args.seed, args.force)
     _, market = load_start(cfg, args.seed)
+    start = load_config(RUNS_DIR / cfg["cotrain"]["victim_run"] / f"seed{args.seed}" / "config.yaml")
     with open(run_dir / "config.yaml", "w") as f:
-        agent = load_config(RUNS_DIR / cfg["cotrain"]["victim_run"] / f"seed{args.seed}" / "config.yaml").get("agent", "ppo")
-        yaml.safe_dump({**cfg, "env": market, "agent": agent, "seed": args.seed}, f, sort_keys=False)
+        yaml.safe_dump({**cfg, "env": market, "agent": start.get("agent", "ppo"), "seed": args.seed}, f,
+                       sort_keys=False)
 
     victim, predator = train(cfg, args.seed, run_dir)
 
     episodes, eval_seed = cfg["train"]["eval_episodes"], args.seed + EVAL_SEED_OFFSET
-    calm = lambda o: np.zeros(len(o))
-    trained = (lambda o: predator.act(o, deterministic=True)[1].numpy()) if predator else calm
+
+    def calm(obs):
+        return np.zeros(len(obs))
+
+    def trained(obs):
+        return predator.act(obs, deterministic=True)[1].numpy() if predator else calm(obs)
+
     summary = {}
     for label, run in (("original", cfg["cotrain"]["victim_run"]), ("co-trained", cfg["name"])):
         eval_cfg = {"victim": {"run": run}, "predator": cfg.get("predator"), "env": cfg.get("env")}
@@ -130,7 +137,8 @@ def main():
     print(f"  {'':41} {'predator PnL':>12} {'victim PnL':>10} {'cost':>6} {'MDD':>6}")
     for name in MATCHUPS:
         s = summary[name]
-        print(f"  {name:41} {s['pred_pnl']:12.0f} {s['victim_pnl']:10.0f} {s['victim_cost']:6.3f} {s['victim_mdd']:6.3f}")
+        print(f"  {name:41} {s['pred_pnl']:12.0f} {s['victim_pnl']:10.0f} {s['victim_cost']:6.3f} "
+              f"{s['victim_mdd']:6.3f}")
     print(f"\nSaved to {run_dir}")
 
 

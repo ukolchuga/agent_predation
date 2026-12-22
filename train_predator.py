@@ -11,8 +11,7 @@ from .agents.ppo import PPO, PPOConfig, collect_rollout
 from .envs import PredatorEnv, VecMarket, VictimMix, load_victim
 from .utils.config import TRAIN_KEYS, check_sections, parse_cli
 from .utils.plotting import plot_predator_training
-from .utils.run_io import (EVAL_SEED_OFFSET, RUNS_DIR, SummaryWriter, TrainingLog, prepare_run_dir,
-                           seed_everything)
+from .utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR, SummaryWriter, TrainingLog, prepare_run_dir, seed_everything
 
 if SummaryWriter:
     from .utils.hparams_log import predator_hparams, predator_metrics, write_hparams
@@ -69,7 +68,7 @@ def predator_env(cfg: dict, market: VecMarket, victim_policy, **flags) -> Predat
 
 
 def make_env(cfg: dict, seed: int, B: int | None = None, market_seed: int | None = None,
-             statue: bool = False, dd_blind: bool = False):
+             statue: bool = False, dd_blind: bool = False) -> tuple:
     """-> (PredatorEnv, victim config)."""
     market_seed = seed if market_seed is None else market_seed
     run = RUNS_DIR / cfg["victim"]["run"]
@@ -106,6 +105,7 @@ def scripted_predator(obs: np.ndarray, T: int, start: int, mode: str) -> np.ndar
 @torch.no_grad()
 def evaluate(policy, cfg: dict, seed: int, episodes: int, eval_seed: int, statue: bool = False,
              dd_blind: bool = False) -> dict:
+    """Predator policy on fresh episodes -> means over episodes, see PredatorEnv.episode_info."""
     env, _ = make_env(cfg, seed, B=episodes, market_seed=eval_seed, statue=statue, dd_blind=dd_blind)
     obs = env.reset()
     for _ in range(env.T):

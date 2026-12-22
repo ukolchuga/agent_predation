@@ -1,19 +1,38 @@
-"""Learning curves from log.csv."""
+"""Learning curves from log.csv and the common figure style."""
 import csv
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+
+COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
+INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
+
+
+def style(ax, ylabel: str):
+    """Common look of the thesis figures."""
+    ax.set_ylabel(ylabel, color=INK2, fontsize=9)
+    ax.grid(True, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ["top", "right"]:
+        ax.spines[side].set_visible(False)
+    for side in ["left", "bottom"]:
+        ax.spines[side].set_color(GRID)
+    ax.tick_params(colors=INK2, labelsize=8)
 
 
 def _four_panels(log_csv: str, panels: list, lw: float) -> tuple:
     """2x2 grid, one log.csv column per panel -> (fig, axes, rows, column getter, iterations)."""
     with open(log_csv) as f:
         rows = list(csv.DictReader(f))
-    col = lambda k: [float(r[k]) for r in rows]
+
+    def col(key: str) -> list:
+        return [float(r[key]) for r in rows]
+
     it = col("iteration")
     fig, ax = plt.subplots(2, 2, figsize=(10, 6), sharex=True)
-    for a, (key, label) in zip(ax.flat, panels):
+    for a, (key, label) in zip(ax.flat, panels, strict=True):
         a.plot(it, col(key), lw=lw)
         a.set_title(label, fontsize=10)
         a.grid(alpha=0.3)

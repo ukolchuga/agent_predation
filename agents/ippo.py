@@ -15,7 +15,7 @@ class LearningVictim:
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
         obs, action, logp, value = self.agent.act(obs)
-        for key, x in zip(("obs", "actions", "logp", "values"), (obs, action, logp, value)):
+        for key, x in zip(("obs", "actions", "logp", "values"), (obs, action, logp, value), strict=True):
             self.steps[key].append(x)
         return action.numpy()
 

@@ -1,6 +1,5 @@
 """Train one victim alone (PPO or PPO-Lagrangian)."""
 import dataclasses
-import inspect
 import json
 import time
 
@@ -11,7 +10,7 @@ import yaml
 from .agents.ppo import PPO, PPOConfig, collect_rollout
 from .agents.ppo_lagrangian import LagrangianConfig, PPOLagrangian
 from .envs import VecMarket
-from .utils.config import check_sections, parse_cli
+from .utils.config import TRAIN_KEYS, check_sections, parse_cli
 from .utils.plotting import plot_training
 from .utils.run_io import EVAL_SEED_OFFSET, SummaryWriter, TrainingLog, prepare_run_dir, seed_everything
 
@@ -37,14 +36,15 @@ def validate_config(cfg: dict):
     if kind not in AGENTS:
         raise ValueError(f"unknown agent {kind!r}; choose one of {sorted(AGENTS)}")
     check_sections(cfg, {
-        "env": set(inspect.signature(VecMarket.__init__).parameters) - {"self", "seed"},
+        "env": {f.name for f in dataclasses.fields(VecMarket)} - {"seed"},
         "ppo": {f.name for f in dataclasses.fields(AGENTS[kind][1])},
-        "train": {"iterations", "log_every", "eval_episodes"},
+        "train": TRAIN_KEYS,
     }, top={"name", "agent"})
 
 
 @torch.no_grad()
 def evaluate(policy, env_kwargs: dict, episodes: int, seed: int) -> dict:
+    """policy: obs (B, d) -> action (B,), played on fresh episodes without a predator."""
     env = VecMarket(**{**env_kwargs, "B": episodes, "seed": seed})
     obs, cost, frac = env.reset(), np.zeros(episodes), []
     for _ in range(env.T):

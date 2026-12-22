@@ -1,5 +1,6 @@
-"""Run folders: seeding, folder setup, log.csv + TensorBoard during training."""
+"""Run folders (predation/runs or $PREDATION_RUNS): seeding, setup, log.csv + TensorBoard during training."""
 import csv
+import os
 import sys
 from pathlib import Path
 
@@ -11,7 +12,7 @@ try:
 except ImportError:
     SummaryWriter = None
 
-RUNS_DIR = Path(__file__).resolve().parents[1] / "runs"
+RUNS_DIR = Path(os.environ.get("PREDATION_RUNS") or Path(__file__).resolve().parents[1] / "runs")
 EVAL_SEED_OFFSET = 10_000
 
 

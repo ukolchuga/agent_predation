@@ -69,7 +69,8 @@ def summarize(run_root: Path, seeds: list[int], kind: str) -> dict:
         out[policy] = {}
         for metric in KINDS[kind]["metrics"]:
             values = np.array([r[policy][metric] for r in runs])
-            out[policy][metric] = {"mean": float(values.mean()), "std": float(values.std(ddof=1)) if len(values) > 1 else 0.0}
+            out[policy][metric] = {"mean": float(values.mean()),
+                                   "std": float(values.std(ddof=1)) if len(values) > 1 else 0.0}
     return out
 
 

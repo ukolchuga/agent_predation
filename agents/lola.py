@@ -13,7 +13,7 @@ def directional_scores(actor, obs: torch.Tensor, actions: torch.Tensor, tangent:
     params = tuple(p.detach() for _, p in actor.named_parameters())
 
     def logp(*values):
-        return functional_call(actor, dict(zip(names, values)), (obs,)).log_prob(actions)
+        return functional_call(actor, dict(zip(names, values, strict=True)), (obs,)).log_prob(actions)
 
     return jvp(logp, params, tangent)[1]
 

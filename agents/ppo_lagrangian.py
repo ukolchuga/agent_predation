@@ -9,7 +9,8 @@ from .ppo import PPO, PPOConfig
 
 @dataclass
 class LagrangianConfig(PPOConfig):
-    """pid_kp, pid_kd: PID-Lagrangian gains (Stooke et al. 2020); 0 = plain update."""
+    """cost_budget: allowed mean episode cost; cost_scale: factor on the cost inside the advantage only;
+    pid_kp, pid_kd: PID-Lagrangian gains (Stooke et al. 2020), 0 = plain update."""
     cost_budget: float = 0.6
     lambda_lr: float = 0.05
     lambda_init: float = 0.0
@@ -19,7 +20,8 @@ class LagrangianConfig(PPOConfig):
 
 
 class PPOLagrangian(PPO):
-    def __init__(self, obs_dim: int, cfg: LagrangianConfig = LagrangianConfig()):
+    def __init__(self, obs_dim: int, cfg: LagrangianConfig | None = None):
+        cfg = cfg or LagrangianConfig()
         super().__init__(obs_dim, cfg)
         self.cost_critic = Critic(obs_dim, cfg.hidden)
         self.params = self.params + list(self.cost_critic.parameters())

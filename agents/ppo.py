@@ -1,5 +1,5 @@
 """PPO (clipped surrogate, GAE)."""
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 
 import numpy as np
 import torch
@@ -23,8 +23,10 @@ class PPOConfig:
     reward_scale: float = 100.0
     hidden: int = 64
 
+
 class PPO:
-    def __init__(self, obs_dim: int, cfg: PPOConfig = PPOConfig()):
+    def __init__(self, obs_dim: int, cfg: PPOConfig | None = None):
+        cfg = cfg or PPOConfig()
         self.cfg = cfg
         self.actor = Actor(obs_dim, cfg.hidden)
         self.critic = Critic(obs_dim, cfg.hidden)
@@ -32,15 +34,15 @@ class PPO:
         self.optimizer = torch.optim.Adam(self.params, lr=cfg.lr)
 
     @torch.no_grad()
-    def act(self, obs: np.ndarray, deterministic: bool = False):
+    def act(self, obs: np.ndarray, deterministic: bool = False) -> tuple:
         """obs (B, d) -> (obs tensor, action, log-prob, value)."""
         obs = torch.as_tensor(obs, dtype=torch.float32)
         dist = self.actor(obs)
         action = dist.mean if deterministic else dist.sample()
         return obs, action, dist.log_prob(action), self.critic(obs)
 
-    def compute_gae(self, rewards: torch.Tensor, values: torch.Tensor):
-        """rewards, values (T, B) -> (advantages, returns)."""
+    def compute_gae(self, rewards: torch.Tensor, values: torch.Tensor) -> tuple:
+        """rewards, values (T, B) -> (advantages, returns); the episode ends at T, so the last next value is 0."""
         T = rewards.shape[0]
         adv = torch.zeros_like(rewards)
         last = torch.zeros_like(rewards[0])
@@ -57,6 +59,7 @@ class PPO:
         return adv, {"value_loss": (self.critic, ret)}
 
     def update(self, batch: dict) -> dict:
+        """cfg.epochs passes over one rollout -> mean statistics; batch["extra_adv"] is added to the advantage."""
         cfg = self.cfg
         adv, critics = self.targets(batch)
         obs = batch["obs"].flatten(0, 1)

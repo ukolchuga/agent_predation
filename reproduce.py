@@ -139,12 +139,12 @@ def victim_numbers(prefix: str, victim: str) -> dict:
         return np.array(out)
     mix = per_run(prefix + mix_name(victim))
     budget = json.loads((RUNS_DIR / (prefix + victim) / "seed0" / "summary.json").read_text()).get("cost_budget")
-    row = {"budget": budget,"calm": mix[:, 0].mean(), "transfer_mix": mix[:, 1].mean(), "transfer_mix_std": mix[:, 1].std(ddof=1),
-           "cost_attack": mix[:, 2].mean()}
+    row = {"budget": budget, "calm": mix[:, 0].mean(), "transfer_mix": mix[:, 1].mean(),
+           "transfer_mix_std": mix[:, 1].std(ddof=1), "cost_attack": mix[:, 2].mean()}
     seeds = [prefix + seed_name(victim, s) for s in range(5)]
     if all((RUNS_DIR / n).exists() for n in seeds):
-        per = np.concatenate([per_run(n) for n in seeds])
-        row.update(transfer_per_victim=per[:, 1].mean(), transfer_per_victim_std=per[:, 1].std(ddof=1))
+        per = np.array([per_run(n)[:, 1].mean() for n in seeds])
+        row.update(transfer_per_victim=per.mean(), transfer_per_victim_std=per.std(ddof=1))
     return row
 
 
@@ -167,7 +167,7 @@ def check():
     """Every step's config (base + overrides) against config.yaml of the original run in runs/."""
     bad = 0
     for stage in STAGES:
-        for name, config, overrides, seeds in steps(stage):
+        for name, config, overrides, _ in steps(stage):
             saved_path = RUNS_DIR / name / "seed0" / "config.yaml"
             if not saved_path.exists():
                 print(f"missing  {name}")
@@ -179,7 +179,7 @@ def check():
             if "cotrain" in cfg:
                 saved.pop("agent", None)
                 env = saved.pop("env")
-                same = {k: v for k, v in saved.items()} == {k: v for k, v in cfg.items() if k != "env"} and \
+                same = saved == {k: v for k, v in cfg.items() if k != "env"} and \
                     all(env.get(k) == v for k, v in cfg.get("env", {}).items())
             else:
                 same = saved == cfg
