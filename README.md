@@ -16,12 +16,16 @@ trained together?
 - Training: each victim alone, predator as best response to a frozen victim, then co-training
   with independent PPO.
 
-**Status (2 Dec 2026).** The frozen-victim part is done (E0–E23, summary in
-`thesis/part1_record.md`). Victims (unconstrained, shield, PPO-Lagrangian, mean-variance control)
-and predator best responses against frozen victims are done; a payment decomposition separates the
-predator's real transfer from the victim from a market-rule artefact, which led to the uniform
-clearing price (`env.clearing: uniform`). Every experiment with its numbers: `EXPERIMENTS.md`.
-Next: co-training (independent PPO).
+**Status (22 Dec 2026).** Experiments E0-E55 are done except one open control (placebo for the weak LOLA
+term, E54). Every run with its numbers, including failed ideas and corrections, is in `EXPERIMENTS.md`.
+
+**Main results.** Transfer = money the victim pays a freshly trained predator per episode.
+- Market without crashes: a constrained victim loses 4.3 times as much as an unconstrained but equally cautious one
+  (7 099 vs 1 636 at the same average position). In a market with crashes the constraint adds nothing (E51, E55).
+- Co-training defends the soft constraint: 1.56 times less transfer than equally profitable cautious victims, 95 %
+  interval [1.28, 2.06] over ten victims, at the price of about 43 % of the calm-market profit. It does not defend the
+  hard one (-4 %).
+- A predator that also aims at the victim's cost makes it over-cautious: calm profit falls by about 40 %.
 
 ## Layout
 
@@ -38,18 +42,26 @@ envs/predator_env.py      predator's view of the market with a frozen victim ins
 agents/networks.py        actor (Gaussian policy) and critic
 agents/ppo.py             PPO and collect_rollout()
 agents/ippo.py            joint rollout for co-training (LearningVictim)
-agents/ppo_lagrangian.py  PPO-Lagrangian (cost critic, multiplier lambda)
+agents/ppo_lagrangian.py  PPO-Lagrangian (cost critic, multiplier lambda, optional PID update)
+agents/lola.py            first-order LOLA term of the predator (E54), with its placebo
 cost_strategy/            victim cost per step: drawdown, max_drawdown (one file per rule)
-utils/plotting.py         learning-curve figures (training.png)
+utils/config.py           YAML configs, --set overrides, validation
+utils/run_io.py           run folders, seeding, log.csv + TensorBoard
+utils/stats.py            transfer, calm profit, rank correlation, bootstrap intervals
+utils/plotting.py         learning-curve figures (training.png), common figure style
 utils/hparams_log.py      TensorBoard HParams table (one row per run)
 
 configs/victim/           one YAML per victim experiment
+configs/cotrain/                    victim and predator together
 configs/predator/base/              predator vs one victim seed (E6)
 configs/predator/own_obs/           victims that see only their own book (E8, E9)
 configs/predator/mix/               predator vs a hidden random mix of 5 victim seeds (E12, E13)
 configs/predator/uniform_clearing/  same with one clearing price per step (E15, current market)
 
 scripts/payment_decomposition.py    who paid whom: split PnL into drift, noise, other agents' flow
+scripts/defence_ratio.py            per-victim defence of co-trained victims with bootstrap intervals (E52-E54)
+scripts/figure_caution_frontier.py  co-trained victims vs victims that are only more cautious (figure)
+scripts/cross_eval.py               a trained predator against other victims than its own
 scripts/regime_check.py             regime market: victim PnL in crash / no-crash episodes vs fixed strategies
 scripts/response_probe.py           victim's reaction to a pushed price (paired counterfactual)
 scripts/event_study.py              mean episode around predator pushes + one example episode (figures)
@@ -61,8 +73,7 @@ scripts/figures_frozen_victims.py   all figures of the frozen-victim part
 scripts/add_hparams.py              (re)write the HParams rows of finished runs
 scripts/debug_ppo_lagrangian.py     small standalone PPO-Lagrangian check
 scripts/server/                     deploy notes, queue scripts as run on the server, table printers
-tests/                              market checks (plain asserts: python -m predation.tests.test_clearing,
-                                    test_regimes, test_ippo)
+tests/                              59 tests, see below
 thesis/                             thesis text drafts (Markdown); part1_record.md = summary of the
                                     frozen-victim part; exploitability_predictability.md = the proposition + proof
 runs/                               results (not in git)
@@ -96,6 +107,26 @@ Each run writes `config.yaml`, `log.csv`, `model.pt`, `summary.json`, `training.
 TensorBoard events; `launch` adds `summary_over_seeds.json`. Same seed on the same machine
 gives identical results.
 
+Runs go to `predation/runs/`, or to the folder in the environment variable `PREDATION_RUNS`.
+
+## Tests
+
+```bash
+.venv/bin/python -m predation.tests                  # all, four modules at a time, ~40 s
+.venv/bin/python -m predation.tests.test_market      # one module
+```
+
+| module | what it checks |
+|---|---|
+| `test_market`, `test_clearing`, `test_regimes` | orders, prices, equity, shield, costs, position limits, crashes, against numbers computed by hand |
+| `test_predator_env` | warm-up, forced close, drift-neutral reward, counterfactual victims, hidden mix |
+| `test_ppo`, `test_ppo_lagrangian` | advantages against the definition, learning on a task with a known answer, multiplier update |
+| `test_ippo`, `test_lola` | joint rollout, each agent updates only itself, LOLA weights against the double sum |
+| `test_config`, `test_stats` | all config files, typed overrides, refused mistakes, bootstrap intervals |
+| `test_pipeline` | victim -> predator -> co-training -> payments, run twice with identical results |
+
+Style: `uvx ruff check predation` (settings in `ruff.toml`).
+
 ## Reproducing the main results
 
 ```bash
@@ -115,6 +146,9 @@ Stages (`--stage`, in order; `--dry-run` prints the commands):
 | `respond` | fresh best responses vs the caution control and the three runs above | E35–E38: defence at equal calm profit |
 | `per_victim` | best responses to single victim seeds (3 predator seeds each) | E41/E45: per-victim defence |
 | `table` | reads the runs, writes `runs/main_results.json` | calm profit, transfer (mix, per victim), cost under attack |
+
+The 95 % intervals of the defence come from `python -m predation.scripts.defence_ratio`; it also needs the replication
+seeds 5-9 (runs `*_rep`), which `reproduce` does not train.
 
 Approximate times on 5 cores: victims ~1 h, frozen ~2.5 h, cotrain ~6 h, respond ~2.5 h, per_victim ~12 h.
 Library versions are pinned in `requirements.txt` (Python 3.14). Same seed on the same machine gives

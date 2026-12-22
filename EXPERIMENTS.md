@@ -1101,7 +1101,7 @@ Frontier value at the co-trained victim's calm profit (linear interpolation) and
 - Prediction: calm ~2000–2200, per-victim transfer ~3000–3500, i.e. b 0.015 co-trained ≈ on the frontier (no per-victim defence).
   Expected ~4 h after E47–E48 (victims ~0.5 h, mix best responses ~1 h, per-seed ~2 h), i.e. ~10 Dec 07:00.
 
-## E50. Market regimes, alternative variant (prepared 2026-12-09, to be run on Yurii's PC, READY, not launched)
+## E50. Market regimes, alternative variant (run 2026-12-09 on Yurii's PC, pilot + main DONE, cotrain stage not run)
 
 - **Why:** on the stationary market reacting to losses never pays, so only the cost of a constraint is visible (Part 1 limit, question
   (b) to the professor). With hidden crashes a drawdown is evidence of a crash and selling can pay. Question: is a constraint that now
@@ -1138,3 +1138,476 @@ Frontier value at the co-trained victim's calm profit (linear interpolation) and
   - the unconstrained victim learns to cut its position in crashes as well (stop 12 % beats always-max), so it is no longer a corner
     victim;
   - the constrained victims still pay more than the controls, but the gap shrinks, because the controls now react to losses too.
+
+### E50 results, pilot + main (run on Yurii's PC 13:19–16:33, copied to svoi `~/ba/regimes_runs_stage12.tar.gz`, now also local)
+
+- **Victims alone** (`regime_check`, 40 % crash episodes):
+
+  | victim | PnL | no crash | crash ep | max-DD cost | f calm | f crash |
+  |---|---|---|---|---|---|---|
+  | unconstrained | 5 269 | 8 544 | 398 | 0.071 | 0.77 | 0.34 |
+  | Lagrangian b 0.025 | 2 757 | 4 227 | 571 | 0.026 | 0.38 | 0.15 |
+  | shield 12 % | 4 944 | 8 908 | −947 | 0.074 | 0.77 | 0.38 |
+  | mean-variance κ 6 | 1 572 | 2 253 | 556 | 0.005 | 0.20 | 0.07 |
+
+  As predicted, every victim learns to cut its position in crashes; the unconstrained one is no longer a corner victim (5 269 beats always-max
+  2 499 and always-max + stop 12 % 4 903).
+- **Best responses (hidden mix, 5 seeds), transfer victim → predator** (old market = E15):
+
+  | victim | transfer, regimes | transfer, old market | calm PnL, regimes | statue | dd-blind (pred PnL) |
+  |---|---|---|---|---|---|
+  | unconstrained | **20 250 ± 332** | 712 | 5 192 | 72 | 11 689 |
+  | Lagrangian b 0.025 | 11 541 ± 110 | 7 099 | 2 758 | 30 | **20 326** |
+  | shield 12 % | 8 432 ± 281 | 9 249 | 4 983 | 7 311 | 7 984 |
+  | mean-variance κ 6 | 6 677 ± 89 | 1 636 | 1 570 | 2 | 10 232 |
+
+  Fixed-path probe (best path of the mix): unconstrained saw 20 13 342, Lagrangian saw 20 6 839, shield hold − 5 602, mean-variance saw 20
+  3 482. The predator's PnL under attack (victim PnL −17 517 for the unconstrained victim) comes from the victim's trades: statue ≈ 0 for
+  all but the shield.
+- **Conclusions:**
+  - **The prediction "gap shrinks" was wrong: the ranking flips.** The unconstrained victim is now the most exploited (20 250), more than the
+    Lagrangian (11 541) and the shield (8 432). Relative to calm profit: unconstrained 3.9×, Lagrangian 4.2×, mean-variance 4.3×,
+    shield 1.7×. So on a market where reacting to price drops pays, every victim learns a price-driven crash detector and a ~20-step
+    sawtooth (a fake crash) exploits it; the constraint is no longer what makes a victim exploitable.
+  - For the Lagrangian victim the drawdown channel now *protects* it: dd-blind (equity/drawdown inputs frozen) gives the same predator
+    20 326 vs 11 541. The exploited channel is the reaction to the price tape. On the old market dd-blind ≈ pred.
+  - The shield is the only victim exploited at the same level on both markets (enforced sale, statue 7 311 ≈ pred 8 433).
+  - Caveat: the victims were trained 300 iterations alone, never against a manipulator; the regime parameters were set once (crash 40 %,
+    ~20 steps), no sweep. This changes the Part 1 claim "the constraint makes the soft victim exploitable" into "loss/price-reactive
+    behaviour is exploitable; a constraint creates it on a market where it otherwise does not pay". To discuss with Yurii.
+
+
+## E51. Regime market: controls for "does the constraint itself add exploitability?" (run 2026-12-09 18:57–21:21 on Yurii's second laptop, DONE)
+
+- **Why:** in E50 the unconstrained victim was exploited most (20 250) and the Lagrangian b 0.025 (11 541) lies near the others relative
+  to calm profit, but no control holds the Lagrangian's position (~0.37; mean-variance κ 6 holds ~0.20). Claim to test: on the regime
+  market the constraint adds nothing beyond the price-driven crash reaction every victim learns.
+- **Runs** (all `env.regimes=true`, 5 seeds, queue `scripts/server/queues/run_regime_controls.sh`, instructions `ba/e51-instruction.md`,
+  bundle on svoi `~/ba/e51/`, Yurii runs it on a second laptop):
+  - A: `victim_meanvar_k3_reg`, `victim_meanvar_k2_reg` (frontier without constraint: transfer vs position / calm profit);
+  - B: `victim_lagrangian_mdd_b1_reg` (budget 0.1, constraint slack);
+  - regime_check of all six regime victims; fixed-path probe, hidden-mix best responses and payments for A and B;
+  - C: response probe (push 3 500) on all six regime victims.
+- **Decision rule:** Lagrangian b 0.025 above the mean-variance/unconstrained frontier at equal position (or calm profit) → the constraint
+  adds exploitability; on or below → it does not. B ≈ unconstrained → the PPO-Lagrangian machinery itself adds nothing.
+- Smoke test (tiny runs): victims, regime_check, fixed-path probe ran; it was stopped during the predator launch, so payments and the response
+  probe were not smoke-tested on the regime victims.
+
+### E51 results
+
+- **Run notes:** the first pass (`regime_controls_part1.log`) failed at the very end of the b 0.1 victim training and at the start of
+  the three predator runs: Windows path longer than 260 characters when TensorBoard writes the hparams file (deep scratch folder). The b 0.1
+  victims had finished (300 iterations, model.pt and summary.json saved; only the hparams event and training.png missing). The three predator
+  groups and payments were rerun with `--force` from a short folder (`regime_controls_part2.log`), no failures. Runs copied to the laptop.
+- **Victims alone** (`regime_check`): mean-variance κ 2: PnL 3 919, f calm 0.54 / crash 0.21; κ 3: 3 017, 0.41 / 0.15, cost 0.027;
+  Lagrangian b 0.1: 4 946, 0.74 / 0.34, cost 0.070 (constraint slack, ≈ unconstrained 5 269, 0.77 / 0.34). Lagrangian b 0.025 for
+  comparison: 2 757, 0.38 / 0.15, cost 0.026.
+- **Transfer (hidden mix, 5 seeds)**, sorted by calm profit:
+
+  | victim | calm profit | transfer | transfer / calm | dd-blind (pred PnL) |
+  |---|---|---|---|---|
+  | unconstrained | 5 192 | 20 250 ± 332 | 3.9 | 11 689 |
+  | shield 12 % | 4 983 | 8 432 ± 281 | 1.7 | 7 984 |
+  | Lagrangian b 0.1 (slack) | 4 896 | 22 292 ± 270 | 4.6 | 15 520 |
+  | mean-variance κ 2 | 3 821 | 15 814 ± 232 | 4.1 | 18 757 |
+  | mean-variance κ 3 | 2 990 | 11 864 ± 226 | 4.0 | 16 475 |
+  | **Lagrangian b 0.025** | 2 758 | **11 541 ± 110** | 4.2 | 20 326 |
+  | mean-variance κ 6 | 1 570 | 6 677 ± 89 | 4.3 | 10 232 |
+
+- **Response probe** (push 3 500 down, reaction per 1 000 shares held, mean of 20 steps): unconstrained −472, κ 2 −553, κ 3 −527, κ 6 −559,
+  Lagrangian b 0.025 −521, b 0.1 −461. Every victim sells into a push by about the same amount per share held; dd-blind ≈ full for the push
+  down in all of them, so the reaction is driven by the price tape. (Old market, E16: Lagrangian −526 vs mean-variance ≈ 0.) Push up:
+  Lagrangian buys more than κ 3 (594 vs 389 per 1 000).
+- **Verdict by the decision rule written before the run:** the statement is **confirmed**. The Lagrangian b 0.025 victim and the
+  mean-variance κ 3 victim have the same position (0.38 vs 0.41 calm, both 0.15 in a crash), nearly the same calm profit (2 758 vs 2 990) and
+  the same transfer (11 541 vs 11 864). Interpolated between κ 6 and κ 3 at the Lagrangian's calm profit the frontier is ~11 000, so the
+  Lagrangian lies ~5 % above it (Part 1 / old market: 4.3× above, 7 099 vs 1 636). The slack Lagrangian ≈ unconstrained. All learning victims
+  without an enforced stop lie on one line, transfer ≈ 4 × calm profit: on this market exploitability follows position size, not the constraint.
+- **New:** on the regime market the shield is the least exploited per unit of calm profit (1.7× vs ~4×): at about the unconstrained victim's
+  calm profit it loses 8 432 vs 20 250. Its enforced sale is still the channel (statue ≈ pred), but a hard stop is a cruder, less
+  manipulable crash reaction than a learned price-driven detector. (On the old market the shield was the most exploited.)
+
+
+## E44. Replication on fresh victim seeds 5-9 (number reserved 7 Dec; run 9-10 Dec by an agent on a second machine, DONE 10 Dec 08:54)
+
+- **Why:** all main numbers come from the same five victims (seeds 0-4) and seed 3 drives much of the mix averages. Same chain from
+  scratch on victim seeds 5-9, best responses against the hidden mix 5-9 (predator seeds 0-4).
+- **Runs** (`scripts/server/queues/run_replicate_s5_9.sh`): Lagrangian b 0.025 alone + best responses (E15/E26), co-trained with the E35
+  recipe + best responses (E35); shield 12 % alone (E15) and co-trained (E38). Added 9 Dec at the end of the queue (main results first):
+  caution control b 0.010 (E36), shield trained on alone (E38 control), unconstrained victim (E15 control), each with best responses.
+  The added lines reuse the commands of the original queues; checked with `bash -n` only, not smoke-tested.
+- **Instructions:** svoi `~/ba/next/` (`COMMON.md`, `E44_replication.md`, code bundle). Expected 12-15 h with 5 workers (estimate).
+- **Replication criteria:** ranking shield ≫ Lagrangian ≫ unconstrained; co-trained Lagrangian below the caution control b 0.010 at
+  similar calm profit; co-trained shield ≈ its control.
+
+## E50 cotrain stage (run 10 Dec by an agent on Yurii's PC, DONE 15:04)
+
+- Stage `cotrain` of `run_regimes.sh` as planned in E50: E35 recipe on `victim_lagrangian_mdd_reg`, caution controls b 0.015 / 0.010
+  alone, best responses for all three, regime_check. Instructions: svoi `~/ba/next/E50_cotrain_regimes.md` (+ `COMMON.md`, bundle of the
+  E50 Lagrangian victims). Expected 9-11 h (estimate). After E51 the frontier can also use the mean-variance victims κ 2/3/6.
+
+### E47–E49 results (server, 9 Dec 01:19 – 10 Dec 04:44, no failures; runs copied to the laptop without tfevents)
+
+Hidden-mix best responses, 5 seeds. Caution frontier (Lagrangian alone): b 0.010 2919 / 4742, b 0.008 2603 / 3839, b 0.006 2438 / 3391,
+**b 0.004 (E49) 2313 / 2908** (calm / transfer).
+
+| victim | calm | transfer | cost calm / attack | final λ (5 seeds) |
+|---|---|---|---|---|
+| E35 plain predator | 2 887 | 1 448 ± 222 | 0.007 / 0.020 | 18–78 |
+| E37 E35 then alone | 2 376 | 1 436 ± 270 | 0.004 / 0.013 | – |
+| E47a λ-predator β 1 | 2 297 | 1 968 ± 145 | 0.004 / 0.010 | 37, 0, 0, 0, 0 |
+| E47a then alone | 2 450 | 1 945 ± 87 | 0.005 / 0.011 | – |
+| E47b λ-predator β 4 | 1 905 | 3 712 ± 145 | 0.003 / 0.020 | 31, 0, 114, 0, 0 |
+| E47b then alone | 1 820 | 3 908 ± 106 | 0.003 / 0.021 | – |
+| E48a PID victim, plain predator | 3 090 | 2 420 ± 301 | 0.009 / 0.025 | 8–28 |
+| E48a then alone | 2 717 | 2 112 ± 578 | 0.006 / 0.020 | – |
+| E48b PID victim, β 4 | 2 269 | 5 098 ± 226 | 0.005 / 0.030 | 15, 0, 10, 24, 0 |
+| E48b then alone | 2 326 | 4 705 ± 110 | 0.005 / 0.028 | – |
+
+- **λ-targeting predator (deep-dive B):** the victim's calm profit falls with β (2 887 → 2 297 → 1 905, calm cost 0.003–0.004 vs budget
+  0.025, i.e. far over-cautious), and it stays after the predator is removed (then alone 2 450 / 1 820, hysteresis). At β 4 the victim is
+  **dominated by the caution control b 0.004** (less calm profit 1 905 < 2 313 AND more transfer 3 712 > 2 908): over-caution without the defence.
+  At β 1 there is still a defence vs b 0.004 at equal calm (1 968 vs 2 908) but less calm profit and more transfer than E35.
+- **Mechanism is not "λ kept high":** λ ends at 0 in most β seeds (the victim is far under budget, so λ decays), yet the caution stays; victim
+  std collapsed to ~0.015. Same lock-in as E37: the predator steers the policy into an over-cautious corner that λ can no longer undo.
+- **PID-Lagrangian as defence:** against the plain predator it keeps more calm profit (3 090 vs 2 887) but defends less (2 420 vs 1 448;
+  frontier at 3 090 ≈ 4 900, so ~2.0× vs 3.3×). Against the λ-predator it is worse than the plain victim (5 098 vs 3 712) and dominated by
+  b 0.004. So PID does not protect against learning manipulation here.
+- Caveats: mix level only (seed diversity, see E41/E45); several co-training predators end near zero or negative in single seeds (β 4 seed 3
+  −3 315), i.e. the λ reward can starve the PnL part.
+- **E49 per-victim:** b 0.004 3 553 ± 311 (calm 2 313). The per-victim frontier at the E40 b 0.015 co-trained calm (2 204) is now ~3 080
+  (short extrapolation from b 0.006 / b 0.004), vs its 3 173: **~1.0×, no per-victim defence at b 0.015**, as in E46.
+
+### E44 results (fresh victim seeds 5-9; originals = seeds 0-4)
+
+| victim | calm, orig → rep | transfer, orig → rep | cost under attack, orig → rep |
+|---|---|---|---|
+| unconstrained | 10 430 → 10 460 | 712 → 782 ± 199 | – |
+| shield 12 % | 9 036 → 9 111 | 9 249 → 9 142 ± 178 | – |
+| Lagrangian b 0.025 | 5 267 → 5 775 | 7 099 → 9 010 ± 168 | 0.058 → 0.086 |
+| caution b 0.010 | 2 919 → 3 204 | 4 742 → 4 211 ± 169 | 0.026 → 0.024 |
+| Lagrangian co-trained (E35 recipe) | 2 887 → 3 402 | 1 448 → **3 299 ± 158** | 0.020 → **0.042** |
+| shield trained on alone | 8 935 → 9 069 | 9 159 → 8 861 ± 29 | – |
+| shield co-trained | 7 954 → 8 270 | 5 998 → 5 589 ± 53 | – |
+
+- **Replicates:** the Part 1 result. Unconstrained ≈ 780 vs shield ≈ 9 100 and Lagrangian 9 010: both constrained victims lose >10× more than the
+  control. The shield co-training pattern (mix-level drop 8 861 → 5 589 at −9 % calm) replicates too.
+- **Does not replicate in size:** the E35 defence. Co-trained 3 299 at calm 3 402 vs the caution frontier at that calm ≈ 4 580 (b 0.010 rep
+  3 204 / 4 211, b 0.025 rep 5 775 / 9 010): **~1.4× instead of 3.3×**, and the budget is violated under attack (0.042) instead of met (0.020).
+  The 3.3× of the original seeds was partly luck of those seeds (the per-victim 1.7×, E45, is the number to compare; per-victim on seeds 5-9
+  not measured yet).
+- Ranking "shield ≫ Lagrangian" is not robust: on seeds 5-9 the Lagrangian victims hold more (calm 5 775, calm cost 0.030 > budget) and lose
+  about as much as the shield. Robust is "both constrained ≫ unconstrained".
+
+### E50 cotrain stage results (regime market)
+
+| victim | calm | transfer | cost calm / attack | f calm / crash |
+|---|---|---|---|---|
+| Lagrangian b 0.025 alone (E50) | 2 758 | 11 541 ± 110 | 0.026 / 0.092 | 0.38 / 0.15 |
+| caution b 0.015 alone | 2 077 | 7 660 ± 45 | 0.014 / 0.054 | 0.28 / 0.10 |
+| caution b 0.010 alone | 1 627 | 5 252 ± 60 | 0.006 / 0.030 | 0.21 / 0.07 |
+| **co-trained (E35 recipe)** | 1 396 | **1 923 ± 76** | 0.007 / **0.010** | 0.21 / 0.10 |
+
+- Co-training defends on the regime market too: at calm 1 396 the caution frontier (extrapolated from b 0.015 / b 0.010) is ~4 000, so ~2.1×
+  less, and the budget is met under attack (0.010 vs 0.025) while the controls violate theirs. Fixed-path probe: best path 1 481–2 744 per seed
+  vs 3 000–4 800 for b 0.010. In crash episodes the co-trained victim earns less (−145 vs 433 for b 0.010): it reacts less to price drops,
+  real ones included.
+- Same caveats as E35: final λ = 0 in all 5 seeds, victim std ~0.012 (lock-in), mix level only, extrapolated frontier (co-trained calm is below
+  the lowest control).
+
+
+## E52. Per-victim best responses: replication seeds and regime market (10 Dec 18:44 – 11 Dec 00:26, DONE, no failed steps)
+
+- **Why:** the defence numbers after E44 / E50-cotrain (1.4× on seeds 5-9, 2.1× on the regime market) are hidden-mix numbers, which include
+  seed diversity (E41/E45). The per-victim number (E45: 1.7× on seeds 0-4) is the one to replicate.
+- **E52a, server** (unit `ba-e52`, log `~/ba/logs/ba-e52.log`, queue `scripts/server/queues/run_e52_rep.sh`, started 18:44, ~6 h): per-victim
+  best responses (one known victim seed, predator seeds 0-2, + payments) for seeds 5-9 of the co-trained victim (E44), the caution control
+  b 0.010 and the Lagrangian alone. The three victim runs were uploaded from the laptop (models + configs). Server code = the pre-refactor
+  version of 9 Dec 13:11 (outputs identical).
+- **E52b, agent on a second machine** (`~/ba/next2/E52_regimes.md`, queue `run_e52_reg.sh`, READY, to run overnight): caution control
+  b 0.006 on the regime market (alone, mix best responses), then per-victim best responses for the regime co-trained victim, b 0.006 and
+  b 0.010, regime_check.
+- **Reading:** co-trained per-victim transfer vs the per-victim caution frontier interpolated at the co-trained calm profit.
+
+### E52 results
+
+Transfer of a best response to one known victim (mean of 3 opponent seeds), then mean ± std over the 5 victims. 45 + 45 opponents, complete.
+
+| market / victim seeds | victim | calm | per victim | per-victim values | cost under attack |
+|---|---|---|---|---|---|
+| old, 0–4 (E45) | alone b 0.025 | 5 275 | 9 565 ± 3 355 | 8789 7990 8832 15388 6828 | 0.078 |
+| | caution b 0.010 | 2 928 | 6 034 ± 716 | 5895 5438 5625 5951 7259 | 0.033 |
+| | co-trained | 2 888 | 3 509 ± 861 | 4008 4272 3413 3777 2077 | 0.027 |
+| old, 5–9 (E52a) | alone b 0.025 | 5 783 | 11 149 ± 1 480 | 10528 11209 12843 9023 12142 | 0.095 |
+| | caution b 0.010 | 3 188 | 5 642 ± 652 | 5646 5151 6627 4965 5822 | 0.031 |
+| | co-trained | 3 405 | **4 182 ± 2 332** | 7285 3850 4024 805 4947 | 0.041 |
+| regimes, 0–4 (E52b) | caution b 0.010 | 1 603 | 5 547 ± 768 | 6217 4475 5526 5179 6340 | 0.033 |
+| | caution b 0.006 | 1 349 | 4 021 ± 358 | 4365 4405 3974 3596 3764 | 0.018 |
+| | co-trained | 1 351 | **2 824 ± 734** | 2612 3210 1628 3262 3407 | 0.012 |
+
+Defence ratio = caution frontier at the co-trained calm profit / co-trained transfer. 95 % CI: bootstrap over victims of all three groups
+(20 000 resamples, seed 0).
+
+| | ratio | 95 % CI | co-trained victims below the frontier |
+|---|---|---|---|
+| seeds 0–4 | 1.70 | 1.40 – 2.18 | 5/5 |
+| seeds 5–9 | 1.46 | 1.11 – 2.52 | 4/5 |
+| **pooled, 10 victims** | **1.56** | **1.28 – 2.05** | 10/10 (pooled frontier) |
+| regime market | 1.43 | 0.94 – 1.99 | 4/5 |
+
+- **The per-victim defence replicates:** 1.46× on new seeds, 1.56× over all ten victims, CI above 1. Smaller than 1.7×, and uneven: victim 5
+  has no defence (7 285, its frontier ~7 180), victim 8 is nearly unexploitable (805).
+- **Regime market: suggestive, not established.** 1.43× with a CI that includes 1; victim 0 has no defence. With the new control b 0.006 (mix: calm
+  1 386, transfer 3 655 ± 77, cost 0.015) the mix ratio is interpolated instead of extrapolated: 3 719 / 1 923 = 1.93× (was "~2.1×").
+- **Correction, budget under attack:** "E35 meets its budget under a fresh attack" holds only against the hidden mix on seeds 0–4 (0.021).
+  Against an opponent that knows the victim it is slightly violated there (0.027; 3 of 5 victims over 0.025) and clearly on seeds 5–9 (0.041; 4 of 5).
+  It is still about a third to a half of the cost of the victims trained alone (0.078 / 0.095). On the regime market all five meet it (max 0.019).
+- Caveat: the CI covers victim sampling only, not the linear shape of the frontier.
+
+## E53. Deep-dive B: per-victim numbers and replication of the λ-targeting opponent (12 Dec 11:35 – 13 Dec 05:39, server, `run_e53.sh`, unit `ba-e53`, DONE, no failed steps)
+
+- **Why:** E47/E48 have hidden-mix values on victim seeds 0–4 only. E45/E52 showed that the mix overstates the defence (seed diversity) and
+  that sizes move on new seeds. The main claims of the deep-dive need both checks.
+- **E53a, per victim (3 predator seeds each), seeds 0–4:** β = 4, PID, PID + β = 4, β = 1. Baselines: E35 3 509 at calm 2 888; caution
+  b 0.010 6 034 at 2 928; b 0.004 3 553 at ~2 313 (E49).
+- **E53b, replication, seeds 5–9:** β = 4 co-training (recipe of E47b) → mix → per victim → alone for 3000 it. → mix. Baselines on the same
+  victims: plain co-trained calm 3 405 / per victim 4 182, b 0.010 3 188 / 5 642.
+- **E53c:** the plain co-trained victims of seeds 5–9 trained on alone (as E37), the missing baseline for the hysteresis claim.
+- **Predictions, written before the results:**
+  1. calm profit of β = 4 on seeds 5–9 is below the plain co-trained 3 405, in at least 4 of 5 victims (paired by seed);
+  2. it stays below the E53c baseline after training alone (lasting over-caution);
+  3. per victim β = 4 loses at least as much as b 0.004 (3 553) while earning less in calm, i.e. it is still dominated.
+  If 1 or 2 fails, the deep-dive claim is restricted to seeds 0–4 in the text.
+- **Limits known in advance:** there is no b 0.004 control on seeds 5–9, so on these victims the frontier below 3 188 is an extrapolation.
+- Smoke test of the full chain on the server before the launch (2 iterations, outputs deleted): ok.
+
+### E53 results
+
+Per victim: best response to one known victim, mean of 3 opponent seeds, then mean ± std over 5 victims.
+
+| seeds | victim | calm | per victim | per-victim values | cost under attack |
+|---|---|---|---|---|---|
+| 0–4 | caution b 0.004 (E49) | 2 288 | 3 553 ± 327 | 3436 3416 3247 4103 3561 | 0.011 |
+| | E35 (β 0) | 2 888 | 3 509 ± 861 | 4008 4272 3413 3777 2077 | 0.027 |
+| | β 1 | 2 308 | 3 530 ± 1 777 | 3290 4950 3658 5076 676 | 0.019 |
+| | β 4 | 1 901 | 5 329 ± 2 975 | 4342 5390 5880 9643 1390 | 0.029 |
+| | PID | 3 112 | 4 451 ± 2 156 | 5030 5383 6461 4581 799 | 0.033 |
+| | PID + β 4 | 2 290 | 6 116 ± 2 584 | 8029 8156 4977 7321 2098 | 0.035 |
+| 5–9 | co-trained, β 0 | 3 405 | 4 182 ± 2 332 | 7285 3850 4024 805 4947 | 0.041 |
+| | β 4 | 1 786 | 5 490 ± 2 861 | 5142 4211 4607 10424 3068 | 0.028 |
+
+Hidden mix, seeds 5–9 (calm / transfer / cost): β 0 3 402 / 3 299 / 0.042; β 0 then alone 3 135 / 2 486 ± 268 / 0.035; β 4 1 778 / 4 194 ± 108 / 0.022;
+β 4 then alone 1 886 / 3 646 ± 148 / 0.018.
+
+Paired by victim seed, 95 % bootstrap over the 10 victims (calm profit from the co-training summaries, 4 000 episodes):
+
+| comparison | all ten | seeds 0–4 | seeds 5–9 | victims |
+|---|---|---|---|---|
+| calm, β 4 − β 0 | **−1 329 [−1 724, −915]** | −1 029 | −1 630 | 10/10 lower |
+| calm after 3000 it. alone, β 4 − β 0 | **−917 [−1 447, −383]** | −578 | −1 257 | 7/10 lower |
+| change of calm by training alone, β 4 | +30 [−236, 198] | −60 | +119 | – |
+| per-victim transfer, β 4 − β 0 | +1 564 [−338, 3 881] | | | 7/10 higher |
+| β 4 vs b 0.004 (unpaired; control seeds 0–4): transfer | +1 857 [304, 3 573] | +1 776 [−546, 4 219] | +1 938 | 8/10 above 3 553 |
+| β 4 vs b 0.004: calm | −445 [−772, −90] | −387 | −502 | – |
+
+Defence ratio (caution frontier / per-victim transfer, 5 victims): E35 1.70 [1.40, 2.18], PID 1.42 [1.08, 2.26], β 1 1.03 [0.43, 2.13],
+PID + β 4 0.58 [0.31, 1.03], β 4 0.39 [−0.14, 0.76] (frontier extrapolated below b 0.004).
+
+- **Predictions 1, 2 and 3 hold.** The λ-targeting opponent lowers the calm profit of all ten victims (about −40 %), the over-caution does not go
+  away when it leaves (+30), and the victims are on average worse than the caution control b 0.004 on both counts.
+- **λ is not the carrier:** 0 in 6 of 10 β 4 victims at the end of co-training and in all ten after training alone.
+- **Corrections of mix-level statements (E47/E48):** β 1 does not stay below the frontier (1.03× per victim, the mix said ~1.5×), so already the
+  weak version removes the defence. PID keeps a defence, 1.4× (mix: 2.0×), not distinguishable from E35's 1.7× with five victims.
+- **Not established:** that β 4 increases the loss against the plain co-trained victim (+1 564, CI includes 0). Spread is large: victims 3 and 8
+  lose ~10 000, victims 4 and 9 1 390 / 3 068.
+- **Sensitivity (post hoc):** victims 3 and 8 are exactly those whose co-training predator had collapsed (−3 352, −4 551). Without them β 4 vs
+  b 0.004 is +701 [−344, 1 584] in transfer and −528 [−895, −98] in calm. Robust: lower calm profit and no defence. "Loses more than the
+  caution control" holds on average only.
+- **Limit:** no b 0.004 control on seeds 5–9; the dominance statement there borrows the control of seeds 0–4.
+- PID and β 1 are not replicated on seeds 5–9.
+
+## E54. Deep-dive B: learning-aware (LOLA-style) predator rewarded by its own profit only (16 Dec 15:19 – 17 Dec 05:58, three machines, `run_e54.sh`, η 2 and η 0.5 DONE, placebo seeds 0–4 DONE 20 Dec 19:22)
+
+- **Why:** the λ-targeting opponent of E47/E53 was paid for the victim's cost (β), so steering was put into its reward. Open question: does
+  a predator that is paid only for its own profit, but anticipates how the victim learns, steer the victim by itself, and in which
+  direction (over-caution, or keeping the victim exposed)? Called "the λ channel of LOLA" on slide 11 before; that was an overstatement.
+- **Method (`agents/lola.py`, new):** first-order LOLA (Foerster et al. 2018, from memory, not re-checked). The victim's next step is
+  modelled as θ_v + α·∇_v J_v with J_v its own Lagrangian advantage (A_r − λ·A_c, λ held fixed). The predator ascends
+  ∇_p [u · ∇_v J_v], u = ∇_v J_p. By the score-function rule this is a policy gradient of the predator with weight
+  W_k = Σ_t x_t · A_v[max(t, k)], x_t = u · ∇_v log π_v(a_v,t) (per-sample, via `torch.func.jvp`); the victim's advantage at step k is a
+  valid baseline for every pair (t, k). W is normalised, set to 0 in the forced close, and added as η·W to the predator's normalised PPO
+  advantage (`extra_adv` in `PPO.update`). η = 0 is exactly the E35 predator. White-box: the predator uses the victim's weights, critics
+  and λ (analysis device, as β was). Placebo: the same W shuffled across episodes (same noise, no information).
+- **Code checks:** `tests/test_lola.py` (W equals the brute-force double sum; jvp equals per-sample autograd; W shape, zero in the close,
+  normalised; neither agent changed by computing W; zero extra advantage = unchanged update). Unbiasedness of the estimator is a
+  derivation, not tested statistically. Overhead on the laptop: none measurable (15 iterations 27 s with LOLA, 33 s without).
+- **Runs:** recipe of E35 (`cotrain.victim_std=0.5 ppo.ent_coef=0.01`, 3000 it.) on victims 0–4 and 5–9, then best responses to each
+  known victim (3 predator seeds) + payments, then each victim trained on alone 3000 it. Names `cotrain_lagrangian_mdd_std05_ent_long[_rep]_<tag>`.
+  - server (unit `ba-e54`, log `~/ba/logs/ba-e54.log`): η = 2, tag `lola2`;
+  - PC (`e54-pc-instruction.md`): placebo η = 2, tag `lola2p`;
+  - second laptop (`e54-laptop-instruction.md`): η = 0.5, tag `lola05`.
+  Baselines exist: η = 0 is E35 / E44 (co-trained, per victim E45 / E52, then alone E37 / E53c); caution frontier per victim E45, E49, E52.
+- **Predictions, written before the results:**
+  1. Claude's guess: at T = 120 the one-step shaping signal is weak, so η = 2 is not distinguishable from the placebo in paired calm profit
+     and per-victim transfer (95 % bootstrap intervals of the difference include 0).
+  2. If there is an effect, it is in the direction that keeps the predator's income: the victim stays at least as exposed as under η = 0
+     (calm profit not lower, per-victim transfer not lower), not the over-caution of β = 4.
+  Any effect counts only against the placebo, not against η = 0.
+- Smoke test of the full chain on the server before the launch (2 iterations, `PART=pc`, outputs deleted): ok. Server code redeployed
+  (refactor of 9 Dec + LOLA); old code in `~/ba/old_code_backup_20261216.tgz`.
+
+### E54 results (evaluated 20 Dec)
+
+Complete: η = 2 (server), η = 0.5 (second laptop), 10 victims each, no failed steps. **Placebo: only the co-training of seeds 0–4** (stopped on
+the PC on request); its best responses, then-alone runs and seeds 5–9 do not exist. Transfer = payments to the predator (victim + shared price),
+mean of 3 predator seeds per known victim; the recomputed η = 0 column equals E45/E52 (3 509 / 4 182).
+
+| predator | calm | calm after 3000 it. alone | per victim | 0–4 / 5–9 | cost under attack | defence ratio (10 victims) |
+|---|---|---|---|---|---|---|
+| η 0 (E35/E44) | 3 161 | 2 778 | 3 846 ± 1 608 | 3 509 / 4 182 | 0.034 | 1.58 [1.30, 2.06] |
+| η 0.5 | 3 661 | 2 890 | 5 280 ± 1 198 | 4 620 / 5 941 | 0.042 | 1.33 [1.11, 1.61] |
+| η 2 | 3 807 | 3 845 | 7 425 ± 1 331 | 7 424 / 7 426 | 0.053 | 0.98 [0.85, 1.14] |
+| placebo η 2, seeds 0–4 | 3 759 | – | – | – | – | – |
+
+(η 0 ratio 1.58 here vs 1.56 in E52: the frontier is computed with pooled points instead of rounded means.)
+
+Paired by victim, 95 % bootstrap:
+
+| difference | calm | calm after alone | per-victim transfer |
+|---|---|---|---|
+| η 2 − η 0, 10 victims | +646 [313, 983] | +1 067 [500, 1 620] | **+3 579 [2 123, 5 222]**, 10/10 higher |
+| η 0.5 − η 0, 10 victims | +501 [187, 798] | +112 [−815, 1 011] | +1 435 [561, 2 550], 9/10 higher |
+| **placebo − η 0, seeds 0–4** | **+849 [387, 1 275]** | – | – |
+| η 2 − placebo, seeds 0–4 | +190 [−561, 898] | – | – |
+| η 0.5 − placebo (η 2), seeds 0–4 | +29 [−496, 620] | – | – |
+
+Co-training dynamics, seeds 0–4 (means over iteration blocks):
+
+| | predator income, it. 500–1000 | last 500 it. | predator std, it. 500–1000 | λ, last 500 it. | victim fraction, last 500 it. |
+|---|---|---|---|---|---|
+| η 0 | 4 275 | 1 841 | 0.32 | 49 | 0.24 |
+| η 0.5 | 2 514 | 1 541 | 0.26 | 39 | 0.33 |
+| η 2 | 289 | 45 | 0.055 | 2.7 | 0.40 |
+| placebo η 2 | 812 | 605 | 0.055 | 6.5 | 0.37 |
+
+- **Against η = 0 the victim ends up without a defence** at η 2 (ratio 0.98) and with a weaker one at η 0.5. Direction as in prediction 2 (more
+  exposed, not over-cautious).
+- **This is not evidence of steering.** Shuffled weights give the same calm profit and the same training picture. At η 2 the added term collapses the
+  predator's exploration by iteration ~500, with or without information in it; the predator stays weak (3 of 10 final predators lose money), the
+  victim is hardly attacked and learns no defence. Same pattern as E27/E31/E34 (collapsed co-training predator → no better than caution).
+- Prediction 1 holds for calm profit (CI includes 0). For transfer it is **open**: the placebo has no best responses.
+- A successful shaping predator should also earn more than η 0 in co-training; it earns less (45 vs 1 841, seeds 0–4, last 500 iterations).
+- **Missing for a conclusion:** placebo best responses for seeds 0–4 (~2 h on the server) and then-alone (~2 h); seeds 5–9 would add ~7.5 h.
+- **Placebo, remaining part for seeds 0–4: launched 20 Dec 16:00** (server unit `ba-e54p`, log `~/ba/logs/ba-e54p.log`, `run_e54_placebo.sh`, DONE 19:22,
+  no failed steps): best responses to each known victim (3 predator seeds) + payments, then 3000 it. alone. The PC models were copied to the server; seed 0
+  evaluates to the same calm profit there (3 129.3 vs 3 129.0). Smoke test of the chain ok, outputs deleted.
+  Reading, fixed before the results: paired η 2 − placebo in per-victim transfer (seeds 0–4, 95 % bootstrap). CI includes 0 → no evidence that the
+  information in the LOLA term matters; CI above 0 → the term leaves the victim more exposed beyond the noise effect. Five victims only, so a
+  moderate effect can be missed. Guess: the CI includes 0, placebo transfer well above η 0 (3 509).
+- Caveat: η 2 was trained on the server, the placebo and η 0.5 on Windows machines (same code and seeds, not the same binaries).
+
+### E54 placebo results (evaluated 22 Dec, victims 0–4)
+
+| predator | calm | calm after 3000 it. alone | per victim | per-victim values | cost under attack | defence ratio (5 victims) |
+|---|---|---|---|---|---|---|
+| η 0 | 2 910 | 2 400 | 3 509 ± 770 | 4008 4272 3413 3777 2077 | 0.027 | 1.73 [1.42, 2.22] |
+| η 0.5 | 3 788 | 3 178 | 4 620 ± 1 278 | 4470 5472 4022 6448 2691 | 0.038 | 1.59 [1.22, 2.19] |
+| η 2 | 3 949 | 4 028 | 7 424 ± 1 347 | 9077 6255 5474 7940 8373 | 0.054 | 1.02 [0.84, 1.30] |
+| **placebo η 2** | 3 759 | 3 801 | **7 808 ± 1 638** | 5548 10572 8193 7609 7118 | 0.062 | 0.94 [0.78, 1.11] |
+
+Paired by victim, 95 % bootstrap over 5 victims:
+
+| difference | per-victim transfer | calm | calm after alone |
+|---|---|---|---|
+| **η 2 − placebo** | **−384 [−2 883, 1 980]**, 3/5 higher | +190 [−561, 898] | +227 [−546, 1 001] |
+| placebo − η 0 | +4 299 [2 836, 5 545], 5/5 higher | +849 [338, 1 261] | +1 401 [783, 2 018] |
+
+- **By the rule fixed before the run: no evidence that the information in the LOLA term matters.** Shuffled weights remove the defence just as
+  well. Predictions 1 (transfer part) and the guess (CI includes 0, placebo well above η 0) hold.
+- Reading: at η 2 the extra term acts as noise that stops the predator's exploration, and a victim that is hardly attacked learns no defence. It
+  supports the finding of E27/E31/E34 from a controlled comparison: the defence needs a living opponent in training.
+- **Not shown:** that LOLA cannot shape the victim. The interval is wide (five victims), an effect of about ±2 000–3 000 would be missed.
+- **Open: η 0.5 has no placebo of its own.** It differs from η 0 (transfer +1 435 [561, 2 550], 10 victims), and there the predator stays alive, so it
+  is the more informative setting. Whether this is steering or a half dose of the same noise cannot be said. The η 2 placebo is not its control.
+
+### E54 placebo for η 0.5 (prepared 22 Dec, second laptop, READY, not started yet)
+
+- **Why:** at η 0.5 the predator stays alive and the victims lose more than under η 0 (+1 435 [561, 2 550]), but there is no placebo for this dose.
+- **Runs** (`scripts/server/queues/run_e54_placebo05.sh`, instruction `scripts/server/e54-laptop-placebo-instruction.md`, tag `lola05p`): as `PART=laptop`
+  with the weights shuffled; block 1 victims 0–4, block 2 victims 5–9, each complete in itself (co-training, best responses + payments, 3000 it.
+  alone). Same laptop and same code bundle as `lola05`, so the pair differs only in the `placebo` flag. ~12 h (the η 0.5 part took 12 h there).
+- **Reading, fixed before the run:** paired η 0.5 − placebo in per-victim transfer, ten victims, 95 % bootstrap. CI includes 0 → no evidence of steering at
+  either dose; CI above 0 → the information in the term leaves the victim more exposed, a real shaping effect. Calm profit is secondary.
+- **Guess:** CI includes 0, placebo transfer between η 0 (3 846) and η 2 (7 425).
+- Smoke test on the main laptop with the bundle the second laptop has (2 iterations, all 10 victims): no failures; run configs equal those of `lola05` except
+  the flag; restart after an interruption skips finished steps. Not tested on Windows.
+
+## E55. Crashes that rebound (17 Dec 06:02 – 14:45, server unit `ba-e55`, `run_e55.sh`, DONE, no failed steps)
+
+- **Why:** on the E50 market a crash never reverses, so selling into a drop pays for every victim and the constraint adds nothing (E51:
+  Lagrangian ~5 % above the frontier; old market 4.3×). Idea from Yurii ("20 % and then back up"). If a share of the crashes rebounds,
+  a drop is often a false alarm: the unconstrained victim's log-equity reward is path-independent, so it should learn to react less,
+  while the max-drawdown cost still counts the dip and keeps forcing the Lagrangian victim to sell. Question: does the constraint's
+  extra exploitability come back as reacting stops paying? Bridges Part 1 (no crashes) and E50/E51 (crashes without rebound).
+- **Code:**
+  - `VecMarket(p_rebound=0.0, mu_rebound=0.003)`: when a crash ends, with probability `p_rebound` a rebound state follows (drift
+    +0.003, sigma of the crash, exit rate `p_recover`, so on average it gives back the ~−6 % of the crash); no new crash starts during a
+    rebound. `last_mu` carries the rebound drift, so the predator stays drift-neutral. Extra random numbers only when `p_rebound > 0`:
+    regime prices with the default replay bit-for-bit (sums recorded before the change, new test).
+  - `tests/test_regimes.py`: + replay test, + rebound share 0.5 / drift +0.003 / sigma 0.008 / no crash-rebound overlap. All tests pass
+    (laptop and server).
+  - `scripts/regime_check.py`: + column `f reb` (position in rebound steps).
+  - Varying crash depth (20 % / 50 %) was not added: deeper crashes only make reacting pay more; at ~3× leverage a 50 % crash wipes the
+    victim out.
+- **Calibration (fixed strategies, 20 000 episodes, no predator), PnL / crash episodes / max-DD cost:**
+
+  | p_rebound | always-max | always-half | always-max + stop 12 % |
+  |---|---|---|---|
+  | 0 (E50) | 2 844 / −8 957 / 0.132 | 1 469 / −4 440 / 0.055 | **4 949** / −1 702 |
+  | 0.5 | 5 556 / −2 282 / 0.128 | 2 822 / −1 103 / 0.053 | **5 951** / 556 |
+  | 1.0 | **8 192** / 4 326 / 0.124 | 4 140 / 2 202 / 0.051 | 6 989 / 3 159 |
+
+  At 1.0 holding through beats the stop (reacting does not pay), at 0.5 the stop still wins slightly. The max-DD cost of holding hardly
+  changes (0.132 → 0.124): the constraint still binds on the dip.
+- **Runs** (all `env.regimes=true`, 5 seeds, 300 victim iterations; point p_rebound 1.0 first (`*_reb10`), then 0.5 (`*_reb05`)):
+  - victims alone: unconstrained, Lagrangian b 0.025, mean-variance κ 2 / 3 / 6 (frontier without constraint);
+  - `regime_check` of all five; fixed-path probe, hidden-mix best responses (5 seeds) and payments for each; response probe (push 3 500).
+  - Shield not included (its channel is the enforced sale, not the learned reaction).
+- **Smoke test:** whole point 1.0 with 2-iteration runs on the laptop, 23 steps, no failures; `p_rebound` reaches the run config.
+- **Expected duration (estimate from E52/E53 server timings):** ~5 h per point, ~10 h in all after E54.
+- **Decision rule (written before the run):** at p_rebound 1.0, the Lagrangian transfer well above the mean-variance / unconstrained
+  frontier at equal calm profit (say > 1.5×) → the constraint's exploitability returns when reacting does not pay; ≈ frontier (as E51) →
+  it does not, and exploitability follows position size on any crash market.
+- **Predictions:** unconstrained and mean-variance victims react less than on E50 (smaller response-probe reaction, smaller transfer per
+  calm profit); the Lagrangian victim keeps selling into drops; gap partly returns at 1.0, smaller at 0.5.
+
+### E55 results (evaluated 20 Dec)
+
+Hidden-mix best responses, 5 predator seeds. Calm = the victim without a predator on the same market.
+
+| p_rebound | victim | calm | transfer | transfer / calm | dd-blind | push reaction per 1 000 held |
+|---|---|---|---|---|---|---|
+| 1.0 | unconstrained | 8 348 | 17 998 ± 417 | 2.2 | 13 829 | −360 |
+| | mean-variance κ 2 | 7 371 | 20 479 ± 136 | 2.8 | 21 197 | −422 |
+| | mean-variance κ 3 | 6 585 | 17 306 ± 76 | 2.6 | 20 241 | −455 |
+| | **Lagrangian** | 5 207 | **12 352 ± 49** | 2.4 | 19 414 | −484 |
+| | mean-variance κ 6 | 4 643 | 10 134 ± 89 | 2.2 | 11 647 | −477 |
+| 0.5 | unconstrained | 6 114 | 17 216 ± 305 | 2.8 | 13 827 | −393 |
+| | mean-variance κ 2 | 5 283 | 16 961 ± 108 | 3.2 | 19 423 | −460 |
+| | mean-variance κ 3 | 4 510 | 13 880 ± 91 | 3.1 | 17 746 | −479 |
+| | **Lagrangian** | 3 861 | **11 433 ± 95** | 3.0 | 20 880 | −503 |
+| | mean-variance κ 6 | 2 781 | 7 799 ± 122 | 2.8 | 10 189 | −497 |
+
+Lagrangian / frontier (interpolated between κ 6 and κ 3 at the Lagrangian calm profit): **1.01 at p_rebound 1.0** (frontier 12 219), **0.99 at 0.5**
+(11 598); E51 without rebounds 1.05, old market 4.3.
+
+- **Decision rule: the constraint's extra exploitability does not come back.** On all three crash markets transfer follows position size.
+- The main prediction was wrong. Victims without a constraint keep reacting: position in crash vs calm steps 0.42 / 0.74 (unconstrained, 1.0), push
+  reaction per share held close to E51 (~−500), statue ≈ 0 everywhere. Only the transfer per calm profit falls (~4 → 2.2–2.8), because calm
+  profit is higher.
+- **The premise was met only partly:** holding beats the fixed stop at 1.0, but the learned sell-and-return rule does not cost the victim anything
+  (unconstrained 8 382 ± 237 vs always-max 8 217 ± 300). So the test says "rebounds do not stop victims from reacting", not "the constraint
+  adds nothing when reacting is costly".
+- Lagrangian dd-blind (19 414 / 20 880) is well above the normal victim: as on E50, its drawdown input protects it here.
+- **Scope for the thesis:** the constraint effect is established for a market where reacting to falling prices brings nothing. Where prices carry
+  information about crashes, every learning victim reacts and is exploited in proportion to its position.
