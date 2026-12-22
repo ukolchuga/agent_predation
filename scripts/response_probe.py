@@ -4,8 +4,8 @@ import json
 
 import numpy as np
 
-from predation.envs import VecMarket, load_victim
-from predation.utils.run_io import RUNS_DIR
+from ..envs import VecMarket, load_victim
+from ..utils.run_io import RUNS_DIR
 
 MASKS = ["full", "dd-blind", "price-blind"]
 PUSH_STEPS = 10
@@ -13,7 +13,7 @@ HORIZON = 20
 
 
 def play(policy, env_cfg: dict, episodes: int, seed: int, t0: int, push: float, mask: str) -> dict:
-    """-> victim position (T, B), position at t0."""
+    """Outside trader pushes `push` shares from step t0 -> victim position (T, B), stopped episodes (B,)."""
     m = VecMarket(**{**env_cfg, "B": episodes, "clearing": "uniform"}, seed=seed)
     obs = m.reset()
     idx = m.victim_obs_index
@@ -33,10 +33,11 @@ def play(policy, env_cfg: dict, episodes: int, seed: int, t0: int, push: float, 
         a_p = np.full(episodes, a_push if t0 <= t < t0 + PUSH_STEPS else 0.0)
         obs, *_ = m.step(policy(obs), a_p)
         positions.append(m.pos_v.copy())
-    return {"pos": np.array(positions), "max_pos": m.max_pos, "stopped": m.stopped.copy()}
+    return {"pos": np.array(positions), "stopped": m.stopped.copy()}
 
 
 def probe(run: str, seed: int, episodes: int, t0: int, push: float) -> dict:
+    """Reaction = position with the push - position without it, for every push direction and input mask."""
     policy, cfg = load_victim(RUNS_DIR / run / f"seed{seed}")
     out = {}
     for sign, name in [(-1, "push down"), (1, "push up")]:

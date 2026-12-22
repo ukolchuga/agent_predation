@@ -5,10 +5,10 @@ import json
 import numpy as np
 import yaml
 
-from predation.train_predator import load_predator, make_env
-from predation.utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR
+from ..train_predator import load_predator, make_env
+from ..utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR
 
-AGENTS = {"victim": ("cash_v", "pos_v"), "predator": ("cash_p", "pos_p")}
+AGENTS = ["victim", "predator"]
 SOURCES = ["drift", "price noise", "victim", "predator", "noise", "shared price", "residual"]
 
 
@@ -19,12 +19,17 @@ def decompose(cfg: dict, seed: int, episodes: int, predator=None) -> dict:
     out = {a: {s: np.zeros(episodes) for s in SOURCES} for a in AGENTS}
     market_step = m.step
 
+    def equity() -> dict:
+        return {"victim": m.equity_victim(), "predator": m.equity_predator()}
+
     def step(a_v, a_p=None):
-        e0 = {a: m._equity(getattr(m, c), getattr(m, p)) for a, (c, p) in AGENTS.items()}
+        before = equity()
         result = market_step(a_v, a_p)
+        after = equity()
+        positions = {"victim": m.pos_v, "predator": m.pos_p}
         drift = m.s0 * m.last_mu
-        for a, (c, p) in AGENTS.items():
-            pos, parts = getattr(m, p), out[a]
+        for a in AGENTS:
+            pos, parts = positions[a], out[a]
             parts["drift"] += pos * drift
             parts["price noise"] += pos * (m.last_exo - drift)
             explained = pos * m.last_exo
@@ -37,7 +42,7 @@ def decompose(cfg: dict, seed: int, episodes: int, predator=None) -> dict:
                 own_q = m.last_flows[a]
                 parts["shared price"] += -m.eta * own_q * other_q
                 explained = explained - m.eta * own_q * other_q
-            parts["residual"] += m._equity(getattr(m, c), pos) - e0[a] - explained
+            parts["residual"] += after[a] - before[a] - explained
         return result
 
     m.step = step

@@ -52,7 +52,7 @@ def panel(ax, alone, cotrained, title):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", default="figures/2026-12-08_caution_frontier/caution_frontier.png")
     args = parser.parse_args()
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), sharey=True)

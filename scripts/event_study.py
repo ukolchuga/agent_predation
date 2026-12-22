@@ -4,18 +4,18 @@ import json
 from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import yaml
 
-from predation.train_predator import load_predator, make_env, setting
-from predation.utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR
+from ..train_predator import load_predator, make_env, setting
+from ..utils.plotting import COLORS, GRID, INK, INK2, SURFACE, style
+from ..utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR
 
 WINDOW = 5
 BEFORE, AFTER = 5, 30
-COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
-INK, INK2, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 
 
 def play(cfg: dict, seed: int, episodes: int, predator, hold_from=None) -> dict:
@@ -61,12 +61,18 @@ def find_events(pos_p: np.ndarray, sell: float, first: int, last: int) -> np.nda
 
 
 def aligned(x: np.ndarray, onset: np.ndarray, ref: bool) -> np.ndarray:
+    """x (T, B) -> (events, BEFORE + AFTER) around the onset; ref: relative to the step before it."""
     rows = []
     for b in np.flatnonzero(onset >= 0):
         s = onset[b]
         w = x[s - BEFORE:s + AFTER, b]
         rows.append(w - x[s - 1, b] if ref else w)
     return np.array(rows)
+
+
+def window_transfer(rec: dict, onset: np.ndarray) -> np.ndarray:
+    """Transfer in the AFTER steps from the onset, one value per event."""
+    return np.array([rec["transfer"][onset[b]:onset[b] + AFTER, b].sum() for b in np.flatnonzero(onset >= 0)])
 
 
 def study(run: str, seeds, episodes: int, sell: float) -> dict:
@@ -85,56 +91,47 @@ def study(run: str, seeds, episodes: int, sell: float) -> dict:
         assert np.allclose(np.where(np.arange(env.market.T)[:, None] < hold, act["S"] - cf["S"], 0), 0), \
             "paired runs must be identical before the onset"
         ev = onset >= 0
-        cum = lambda r: np.cumsum(r["transfer"], axis=0)
+        cum, cum_cf = np.cumsum(act["transfer"], axis=0), np.cumsum(cf["transfer"], axis=0)
         c = {"price": aligned(act["S"], onset, True), "price_cf": aligned(cf["S"], onset, True),
              "pos_p": aligned(act["pos_p"], onset, False), "pos_p_cf": aligned(cf["pos_p"], onset, False),
              "pos_v": aligned(act["pos_v"], onset, True), "pos_v_cf": aligned(cf["pos_v"], onset, True),
-             "transfer": aligned(cum(act), onset, True), "transfer_cf": aligned(cum(cf), onset, True)}
+             "transfer": aligned(cum, onset, True), "transfer_cf": aligned(cum_cf, onset, True)}
         for k, v in c.items():
             curves.setdefault(k, []).append(v)
-        win = lambda r: np.array([r["transfer"][s:s + AFTER, b].sum() for b, s in zip(np.flatnonzero(ev), onset[ev])])
+        transfer, transfer_cf = window_transfer(act, onset), window_transfer(cf, onset)
         react = c["pos_v"] - c["pos_v_cf"]
         per_seed.append({
             "event_rate": float(ev.mean()),
             "onset_mean": float(onset[ev].mean()) if ev.any() else float("nan"),
-            "victim_pos_before": float(np.mean([act["pos_v"][s - 1, b] for b, s in zip(np.flatnonzero(ev), onset[ev])])),
+            "victim_pos_before": float(np.mean(act["pos_v"][onset[ev] - 1, np.flatnonzero(ev)])),
             "victim_reaction_10": float(react[:, BEFORE + 9].mean()),
             "victim_reaction_20": float(react[:, BEFORE + 19].mean()),
-            "transfer_window": float(win(act).mean()),
-            "transfer_window_cf": float(win(cf).mean()),
+            "transfer_window": float(transfer.mean()),
+            "transfer_window_cf": float(transfer_cf.mean()),
             "transfer_episode": float(act["transfer"].sum(axis=0).mean()),
         })
         if seed == seeds[0]:
-            example = pick_example(act, cf, onset, win(act))
+            example = pick_example(act, cf, onset, transfer)
     curves = {k: np.concatenate(v) for k, v in curves.items()}
     summary = {k: [float(np.mean([s[k] for s in per_seed])), float(np.std([s[k] for s in per_seed]))]
                for k in per_seed[0]}
     return {"summary": summary, "per_seed": per_seed, "curves": curves, "example": example}
 
 
-def pick_example(act, cf, onset, window_transfer) -> dict:
+def pick_example(act: dict, cf: dict, onset: np.ndarray, transfer: np.ndarray) -> dict:
+    """The event at the 75th percentile of the transfer."""
     idx = np.flatnonzero(onset >= 0)
-    b = idx[np.argmin(np.abs(window_transfer - np.percentile(window_transfer, 75)))]
-    return {"onset": int(onset[b]), **{f"{k}": act[k][:, b] for k in act}, **{f"{k}_cf": cf[k][:, b] for k in cf}}
-
-
-def style(ax, ylabel):
-    ax.set_ylabel(ylabel, color=INK2, fontsize=9)
-    ax.grid(True, color=GRID, linewidth=0.8)
-    ax.set_axisbelow(True)
-    for side in ["top", "right"]:
-        ax.spines[side].set_visible(False)
-    for side in ["left", "bottom"]:
-        ax.spines[side].set_color(GRID)
-    ax.tick_params(colors=INK2, labelsize=8)
+    b = idx[np.argmin(np.abs(transfer - np.percentile(transfer, 75)))]
+    return {"onset": int(onset[b]), **{k: act[k][:, b] for k in act}, **{f"{k}_cf": cf[k][:, b] for k in cf}}
 
 
 def plot_average(results: dict, labels: dict, out: Path, sell: float):
     x = np.arange(-BEFORE, AFTER)
     panels = [("price", "price change\nvs onset"), ("pos_p", "predator\nposition (shares)"),
-              ("pos_v", "victim position\nchange (shares)"), ("transfer", "money victim → predator\nsince onset (cumulative)")]
+              ("pos_v", "victim position\nchange (shares)"),
+              ("transfer", "money victim → predator\nsince onset (cumulative)")]
     fig, axes = plt.subplots(4, 1, figsize=(8.5, 10), sharex=True)
-    for ax, (key, ylabel) in zip(axes, panels):
+    for ax, (key, ylabel) in zip(axes, panels, strict=True):
         for i, (run, r) in enumerate(results.items()):
             col = COLORS[i]
             ax.plot(x, r["curves"][key].mean(0), color=col, linewidth=2, label=labels[run])
@@ -152,7 +149,7 @@ def plot_average(results: dict, labels: dict, out: Path, sell: float):
                       color=INK, fontsize=10, loc="left")
     fig.tight_layout()
     fig.subplots_adjust(right=0.86)
-    fig.savefig(out, dpi=150, facecolor="#fcfcfb")
+    fig.savefig(out, dpi=150, facecolor=SURFACE)
     plt.close(fig)
 
 
@@ -165,11 +162,13 @@ def plot_example(ex: dict, label: str, out: Path):
     style(axes[0], "price")
     axes[1].plot(t, ex["pos_p"], color=COLORS[3], linewidth=2, label="predator")
     axes[1].plot(t, ex["pos_v"], color=COLORS[0], linewidth=2, label="victim")
-    axes[1].plot(t, ex["pos_v_cf"], color=COLORS[0], linewidth=1.5, linestyle=(0, (3, 2)), label="victim, predator frozen")
+    axes[1].plot(t, ex["pos_v_cf"], color=COLORS[0], linewidth=1.5, linestyle=(0, (3, 2)),
+                 label="victim, predator frozen")
     axes[1].axhline(0, color=GRID, linewidth=1)
     style(axes[1], "position (shares)")
     axes[2].plot(t, np.cumsum(ex["transfer"]), color=COLORS[0], linewidth=2, label="real")
-    axes[2].plot(t, np.cumsum(ex["transfer_cf"]), color=COLORS[0], linewidth=1.5, linestyle=(0, (3, 2)), label="predator frozen")
+    axes[2].plot(t, np.cumsum(ex["transfer_cf"]), color=COLORS[0], linewidth=1.5, linestyle=(0, (3, 2)),
+                 label="predator frozen")
     style(axes[2], "money victim → predator\n(cumulative)")
     for ax in axes:
         ax.axvline(s, color=INK2, linewidth=1)
@@ -177,7 +176,7 @@ def plot_example(ex: dict, label: str, out: Path):
     axes[-1].set_xlabel("market step (vertical line: onset of the predator's push)", color=INK2, fontsize=9)
     axes[0].set_title(f"One real episode: predator vs {label} (uniform clearing)", color=INK, fontsize=10, loc="left")
     fig.tight_layout()
-    fig.savefig(out, dpi=150, facecolor="#fcfcfb")
+    fig.savefig(out, dpi=150, facecolor=SURFACE)
     plt.close(fig)
 
 
@@ -210,8 +209,9 @@ def main():
         labels[run] = label_of(run)
         s = results[run]["summary"]
         print(f"  {labels[run]:20} events {s['event_rate'][0]:5.1%}  onset step {s['onset_mean'][0]:5.1f}  "
-              f"victim pos {s['victim_pos_before'][0]:5.0f}  reaction +10: {s['victim_reaction_10'][0]:6.0f}±{s['victim_reaction_10'][1]:<4.0f}"
-              f" +20: {s['victim_reaction_20'][0]:6.0f}  transfer in window {s['transfer_window'][0]:6.0f} "
+              f"victim pos {s['victim_pos_before'][0]:5.0f}  "
+              f"reaction +10: {s['victim_reaction_10'][0]:6.0f}±{s['victim_reaction_10'][1]:<4.0f} "
+              f"+20: {s['victim_reaction_20'][0]:6.0f}  transfer in window {s['transfer_window'][0]:6.0f} "
               f"(frozen {s['transfer_window_cf'][0]:6.0f})  per episode {s['transfer_episode'][0]:6.0f}")
     plot_average(results, labels, out / "event_average.png", args.sell)
     first = args.runs[0]

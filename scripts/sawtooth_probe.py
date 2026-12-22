@@ -5,9 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-from predation.envs import VecMarket, load_victim
-from predation.scripts.compare_victims import transfer_of
-from predation.utils.run_io import RUNS_DIR
+from ..envs import VecMarket, load_victim
+from ..utils.run_io import RUNS_DIR
+from ..utils.stats import spearman, transfer_of
 
 WARMUP, CLOSE = 10, 10
 PERIODS = [4, 8, 12, 20, 40]
@@ -25,7 +25,7 @@ PAIRS = {
 }
 
 
-def path_trades(kind, T: int, rate: float, cap: float) -> np.ndarray:
+def path_trades(kind: int | str, T: int, rate: float, cap: float) -> np.ndarray:
     """Predator trades (T,) for a path: period (int), 'hold -' or 'hold +'."""
     target = np.zeros(T)
     for t in range(WARMUP, T - CLOSE):
@@ -54,6 +54,7 @@ def victim_flow(policy, env_cfg: dict, episodes: int, seed: int, q_p: np.ndarray
 
 
 def probe(run: str, seeds, episodes: int) -> dict:
+    """-> {path: {"induced": income from the reaction, "passive": from the undisturbed flow}}, one value per seed."""
     out = {}
     for seed in seeds:
         policy, cfg = load_victim(RUNS_DIR / run / f"seed{seed}")
@@ -70,7 +71,8 @@ def probe(run: str, seeds, episodes: int) -> dict:
     return out
 
 
-def probe_only(args, probes):
+def probe_only(args, probes: list):
+    """Total income of every path, for victims without a trained predator."""
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     result = {}
@@ -114,16 +116,14 @@ def main():
         print(f"  {run:28} {row['transfer']:8.0f} | " + " ".join(f"{row[p]['induced']:8.0f}" for p in probes),
               flush=True)
 
-    rank = lambda v: np.argsort(np.argsort(v))
-    y = np.array([r["transfer"] for r in rows])
-    best = np.array([max(r[p]["induced"] for p in probes) for r in rows])
-    spearman = {p: float(np.corrcoef(rank(np.array([r[p]["induced"] for r in rows])), rank(y))[0, 1]) for p in probes}
-    spearman["best path"] = float(np.corrcoef(rank(best), rank(y))[0, 1])
-    print("Spearman with transfer: " + ", ".join(f"{k} {v:.2f}" for k, v in spearman.items()))
+    transfers = [r["transfer"] for r in rows]
+    correlation = {p: spearman([r[p]["induced"] for r in rows], transfers) for p in probes}
+    correlation["best path"] = spearman([max(r[p]["induced"] for p in probes) for r in rows], transfers)
+    print("Spearman with transfer: " + ", ".join(f"{k} {v:.2f}" for k, v in correlation.items()))
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w") as f:
-        json.dump({"args": vars(args), "rows": rows, "spearman": spearman}, f, indent=1)
+        json.dump({"args": vars(args), "rows": rows, "spearman": correlation}, f, indent=1)
     print(f"saved {out}")
 
 

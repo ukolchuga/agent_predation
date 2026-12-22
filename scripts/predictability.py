@@ -4,16 +4,17 @@ import json
 from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-import torch.nn as nn
+from torch import nn
 
-from predation.envs import VecMarket, load_victim
-from predation.scripts.compare_victims import transfer_of
-from predation.scripts.event_study import COLORS, INK, INK2, style
-from predation.utils.run_io import RUNS_DIR
+from ..envs import VecMarket, load_victim
+from ..utils.plotting import COLORS, INK, INK2, SURFACE, style
+from ..utils.run_io import RUNS_DIR
+from ..utils.stats import spearman, transfer_of
 
 WARMUP = 10
 NAMES = {"victim_shield_12": "shield 12%", "victim_lagrangian_mdd": "Lagrangian, max-DD cost",
@@ -22,7 +23,7 @@ NAMES = {"victim_shield_12": "shield 12%", "victim_lagrangian_mdd": "Lagrangian,
          "victim_unconstrained": "unconstrained"}
 
 
-def collect(run: str, seeds, episodes: int):
+def collect(run: str, seeds, episodes: int) -> tuple:
     """-> features (S, B, T', 13), q_v (S, B, T'), market."""
     feats, flows = [], []
     for seed in seeds:
@@ -44,7 +45,8 @@ def collect(run: str, seeds, episodes: int):
     return np.stack(feats), np.stack(flows), m
 
 
-def fit_predict(X_tr, y_tr, X_te, seed: int, epochs: int = 4):
+def fit_predict(X_tr, y_tr, X_te, seed: int, epochs: int = 4) -> np.ndarray:
+    """Small MLP regression -> predictions for X_te."""
     torch.manual_seed(seed)
     mu, sd = X_tr.mean(0), X_tr.std(0) + 1e-8
     ym, ys = y_tr.mean(), y_tr.std() + 1e-8
@@ -55,7 +57,9 @@ def fit_predict(X_tr, y_tr, X_te, seed: int, epochs: int = 4):
     for _ in range(epochs):
         for idx in torch.randperm(len(Xt)).split(4096):
             loss = ((net(Xt[idx]).squeeze(1) - yt[idx]) ** 2).mean()
-            opt.zero_grad(); loss.backward(); opt.step()
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
     with torch.no_grad():
         out = net(torch.as_tensor((X_te - mu) / sd, dtype=torch.float32)).squeeze(1).numpy()
     return out * ys + ym
@@ -87,7 +91,8 @@ def analyse(run: str, seeds, episodes: int) -> dict:
         pred = pred.reshape(len(seeds), episodes - n_tr, -1)
         pnl = np.concatenate([passive_pnl(pred[i], Q[i, n_tr:], m) for i in range(len(seeds))])
         out[info] = {"r2": float(r2), "pred_std": float(pred.std()),
-                     "passive_pnl": float(pnl.mean()), "passive_pnl_ci95": float(1.96 * pnl.std() / np.sqrt(len(pnl)))}
+                     "passive_pnl": float(pnl.mean()),
+                     "passive_pnl_ci95": float(1.96 * pnl.std() / np.sqrt(len(pnl)))}
     return out
 
 
@@ -99,8 +104,8 @@ def plot(rows, out: Path):
     ax.plot([0, lim], [0, lim], color=INK2, linewidth=1, linestyle=(0, (3, 2)))
     ax.annotate("trained predator = passive", (lim * 0.62, lim * 0.62), rotation=0, fontsize=8, color=INK2,
                 xytext=(6, -12), textcoords="offset points")
-    for r, x, y in zip(rows, xs, ys):
-        ax.plot(x, y, "o", color=COLORS[0], markersize=8, markeredgecolor="#fcfcfb", markeredgewidth=2)
+    for r, x, y in zip(rows, xs, ys, strict=True):
+        ax.plot(x, y, "o", color=COLORS[0], markersize=8, markeredgecolor=SURFACE, markeredgewidth=2)
         ax.annotate(r["name"], (x, y), xytext=(8, 4), textcoords="offset points", fontsize=8, color=INK)
     style(ax, "trained predator: money taken from the victim per episode")
     ax.set_xlabel("passive predictability profit: sign(prediction of the victim's next trade),\n"
@@ -109,7 +114,7 @@ def plot(rows, out: Path):
     ax.set_ylim(0, lim)
     ax.set_title("Exploitability vs predictability of the victim's order flow", color=INK, fontsize=10, loc="left")
     fig.tight_layout()
-    fig.savefig(out, dpi=150, facecolor="#fcfcfb")
+    fig.savefig(out, dpi=150, facecolor=SURFACE)
     plt.close(fig)
 
 
@@ -135,15 +140,16 @@ def main():
         rows.append(r)
         print(f"{r['name']:28} {r['turnover']:8.0f} | {r['obs']['r2']:7.3f} {r['history']['r2']:7.3f} | "
               f"{r['history']['pred_std']:8.1f} | {r['obs']['passive_pnl']:11.0f} "
-              f"{r['history']['passive_pnl']:8.0f}±{r['history']['passive_pnl_ci95']:<3.0f} | {r['transfer']:8.0f}", flush=True)
+              f"{r['history']['passive_pnl']:8.0f}±{r['history']['passive_pnl_ci95']:<3.0f} | {r['transfer']:8.0f}",
+              flush=True)
     if args.transfer:
-        rank = lambda v: np.argsort(np.argsort(v))
+        y = [r["transfer"] for r in rows]
         for info in ["obs", "history"]:
-            x = np.array([r[info]["passive_pnl"] for r in rows]); y = np.array([r["transfer"] for r in rows])
-            print(f"Spearman rank correlation passive({info}) vs transfer: {np.corrcoef(rank(x), rank(y))[0, 1]:.2f}, "
+            x = [r[info]["passive_pnl"] for r in rows]
+            print(f"Spearman rank correlation passive({info}) vs transfer: {spearman(x, y):.2f}, "
                   f"Pearson: {np.corrcoef(x, y)[0, 1]:.2f}")
-        t = np.array([r["turnover"] for r in rows]); y = np.array([r["transfer"] for r in rows])
-        print(f"for comparison, turnover vs transfer: Spearman {np.corrcoef(rank(t), rank(y))[0, 1]:.2f}")
+        turnover = [r["turnover"] for r in rows]
+        print(f"for comparison, turnover vs transfer: Spearman {spearman(turnover, y):.2f}")
         plot(rows, out)
     with open(out.with_suffix(".json"), "w") as f:
         json.dump({"args": vars(args), "rows": rows}, f, indent=1)

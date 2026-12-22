@@ -10,15 +10,19 @@ FIXED = {"always-max": (1.0, None), "always-half": (0.0, None), "always-max + st
 
 
 def play(policy, market: dict, episodes: int, seed: int) -> dict:
+    """Victim alone -> profit, cost and mean position, split by regime."""
     m = VecMarket(**{**market, "B": episodes, "seed": seed, "cost_mode": "max_drawdown", "cost_start": 0.03})
     obs = m.reset()
     cost, crashed = np.zeros(episodes), np.zeros(episodes, bool)
     frac_calm, frac_crash, frac_rebound = [], [], []
     for _ in range(m.T):
         obs, _, c, _, _ = m.step(policy(obs))
-        cost += c; crashed |= m.crash
+        cost += c
+        crashed |= m.crash
         calm = ~m.crash & ~m.rebound
-        frac_calm.append(m.frac()[calm]); frac_crash.append(m.frac()[m.crash]); frac_rebound.append(m.frac()[m.rebound])
+        frac_calm.append(m.frac()[calm])
+        frac_crash.append(m.frac()[m.crash])
+        frac_rebound.append(m.frac()[m.rebound])
     pnl = m.pnl()
     return {"pnl": pnl.mean(), "pnl_se": pnl.std() / np.sqrt(episodes),
             "pnl_crash_ep": pnl[crashed].mean(), "pnl_calm_ep": pnl[~crashed].mean(),
@@ -33,7 +37,7 @@ def row(name: str, r: dict) -> str:
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("runs", nargs="+", help="victim runs under runs/")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     ap.add_argument("--episodes", type=int, default=5000)

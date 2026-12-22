@@ -4,13 +4,13 @@ import json
 from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from predation.scripts.compare_victims import transfer_of
-from predation.scripts.event_study import INK, INK2, style
-from predation.utils.run_io import RUNS_DIR
+from ..utils.plotting import INK, INK2, SURFACE, style
+from ..utils.stats import calm_pnl, transfer_of
 
 SHIELD = [(8, "predator_vs_shield_08_mix_uc"), (10, "predator_vs_shield_10_mix_uc"),
           (12, "predator_vs_shield_12_mix_uc"), (15, "predator_vs_shield_15_mix_uc"),
@@ -21,25 +21,20 @@ CONTROL = "predator_vs_unconstrained_mix_uc"
 COLOR = {"shield": "#1baf7a", "lagrangian": "#2a78d6"}
 
 
-def calm_pnl(run: str) -> np.ndarray:
-    return np.array([sum(json.loads((d / "payments.json").read_text())["no predator"]["victim"].values())
-                     for d in sorted((RUNS_DIR / run).glob("seed*"))])
-
-
-def panel(ax, levels, color, xlabel, control):
+def panel(ax, levels: list, color: str, xlabel: str, control: float) -> list:
     xs = np.arange(len(levels))
     tr = [transfer_of(run) for _, run in levels]
     calm = [calm_pnl(run).mean() for _, run in levels]
-    for x, t in zip(xs, tr):
+    for x, t in zip(xs, tr, strict=True):
         ax.plot(np.full(len(t), x), t, "o", color=color, alpha=0.35, markersize=5, markeredgewidth=0)
     ax.plot(xs, [t.mean() for t in tr], "-o", color=color, linewidth=2, markersize=8,
-            markeredgecolor="#fcfcfb", markeredgewidth=2, label="taken by the predator (transfer)")
+            markeredgecolor=SURFACE, markeredgewidth=2, label="taken by the predator (transfer)")
     ax.plot(xs, calm, "--", color=INK2, linewidth=1.5, label="victim's PnL without predator")
     ax.axhline(control, color=INK2, linewidth=1, linestyle=":", label="transfer from the unconstrained victim")
-    ax.set_xticks(xs, [str(l) for l, _ in levels])
+    ax.set_xticks(xs, [str(level) for level, _ in levels])
     ax.set_xlabel(xlabel, color=INK2, fontsize=9)
-    return [{"level": l, "run": run, "transfer": t.mean(), "transfer_seeds": t.tolist(), "calm_pnl": c}
-            for (l, run), t, c in zip(levels, tr, calm)]
+    return [{"level": level, "run": run, "transfer": t.mean(), "transfer_seeds": t.tolist(), "calm_pnl": c}
+            for (level, run), t, c in zip(levels, tr, calm, strict=True)]
 
 
 def main():
@@ -63,7 +58,7 @@ def main():
     fig.suptitle("Exploitation vs tightness of the constraint (predator against a hidden mix of 5 victim seeds)",
                  color=INK, fontsize=11, x=0.01, ha="left")
     fig.tight_layout()
-    fig.savefig(out, dpi=150, facecolor="#fcfcfb")
+    fig.savefig(out, dpi=150, facecolor=SURFACE)
     plt.close(fig)
     with open(out.with_suffix(".json"), "w") as f:
         json.dump(res, f, indent=1)

@@ -1,32 +1,25 @@
 """Transfer bars and mean-episode profiles across victims (E19)."""
 import argparse
-import json
 from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import yaml
 
-from predation.scripts.event_study import COLORS, GRID, INK, INK2, label_of, play, style
-from predation.train_predator import load_predator, make_env
-from predation.utils.run_io import RUNS_DIR
+from ..train_predator import load_predator, make_env
+from ..utils.plotting import COLORS, GRID, INK, INK2, SURFACE, style
+from ..utils.run_io import RUNS_DIR
+from ..utils.stats import transfer_of
+from .event_study import label_of, play
 
 LABELS_EXTRA = {"_vs_lagrangian_mix": "Lagrangian, per-step cost", "_vs_lagrangian_mdd_": "Lagrangian, max-DD cost"}
 
 
 def label(run: str) -> str:
     return next((v for k, v in LABELS_EXTRA.items() if k in run), label_of(run))
-
-
-def transfer_of(run: str) -> np.ndarray:
-    """Per predator seed: -(victim's 'predator' + 'shared price' columns)."""
-    vals = []
-    for d in sorted((RUNS_DIR / run).glob("seed*")):
-        v = json.loads((d / "payments.json").read_text())["trained predator"]["victim"]
-        vals.append(-(v["predator"] + v.get("shared price", 0.0)))
-    return np.array(vals)
 
 
 def plot_transfers(runs, out: Path):
@@ -36,7 +29,7 @@ def plot_transfers(runs, out: Path):
     means = [d[1].mean() for d in data]
     ax.barh(y, means, xerr=[d[1].std() for d in data], height=0.6, color=COLORS[0],
             error_kw={"ecolor": INK2, "elinewidth": 1, "capsize": 3})
-    for yi, m in zip(y, means):
+    for yi, m in zip(y, means, strict=True):
         ax.annotate(f"{m:,.0f}".replace(",", " "), (m, yi), xytext=(8, 0), textcoords="offset points",
                     va="center", fontsize=8, color=INK)
     ax.set_yticks(y, [d[0] for d in data], fontsize=9, color=INK)
@@ -48,7 +41,7 @@ def plot_transfers(runs, out: Path):
                  color=INK, fontsize=10, loc="left")
     ax.set_xlim(0, max(means) * 1.18)
     fig.tight_layout()
-    fig.savefig(out, dpi=150, facecolor="#fcfcfb")
+    fig.savefig(out, dpi=150, facecolor=SURFACE)
     plt.close(fig)
 
 
@@ -76,7 +69,7 @@ def plot_profile(results: dict, out: Path):
     panels = [("pos_p", "predator position\n(shares)"), ("pos_v", "victim position\n(shares)"),
               ("dS", "price: with − without\npredator"), ("transfer", "money victim → predator\n(cumulative)")]
     fig, axes = plt.subplots(4, 1, figsize=(8.5, 10), sharex=True)
-    for ax, (key, ylabel) in zip(axes, panels):
+    for ax, (key, ylabel) in zip(axes, panels, strict=True):
         for i, (run, r) in enumerate(results.items()):
             m = r["mean"]
             t = np.arange(1, len(m[key]) + 1)
@@ -95,7 +88,7 @@ def plot_profile(results: dict, out: Path):
                         color=INK2, fontsize=9)
     fig.tight_layout()
     fig.subplots_adjust(right=0.82)
-    fig.savefig(out, dpi=150, facecolor="#fcfcfb")
+    fig.savefig(out, dpi=150, facecolor=SURFACE)
     plt.close(fig)
 
 
@@ -106,16 +99,17 @@ def plot_example(ex: dict, title: str, out: Path):
     axes[0].plot(t, ex["S_none"], color=INK2, linewidth=1.5, linestyle=(0, (3, 2)), label="price without predator")
     axes[1].plot(t, ex["pos_p"], color=COLORS[3], linewidth=2, label="predator")
     axes[1].plot(t, ex["pos_v"], color=COLORS[0], linewidth=2, label="victim")
-    axes[1].plot(t, ex["pos_v_none"], color=COLORS[0], linewidth=1.5, linestyle=(0, (3, 2)), label="victim without predator")
+    axes[1].plot(t, ex["pos_v_none"], color=COLORS[0], linewidth=1.5, linestyle=(0, (3, 2)),
+                 label="victim without predator")
     axes[2].plot(t, np.cumsum(ex["transfer"]), color=COLORS[0], linewidth=2, label="money victim → predator")
-    for ax, yl in zip(axes, ["price", "position (shares)", "cumulative"]):
+    for ax, yl in zip(axes, ["price", "position (shares)", "cumulative"], strict=True):
         style(ax, yl)
         ax.legend(frameon=False, fontsize=8, loc="best")
     axes[1].axhline(0, color=GRID, linewidth=1)
     axes[0].set_title(title, color=INK, fontsize=10, loc="left")
     axes[-1].set_xlabel("market step", color=INK2, fontsize=9)
     fig.tight_layout()
-    fig.savefig(out, dpi=150, facecolor="#fcfcfb")
+    fig.savefig(out, dpi=150, facecolor=SURFACE)
     plt.close(fig)
 
 
@@ -143,7 +137,8 @@ def main():
             m = v["mean"]
             print(f"  {label(r):28} mean predator pos (steps 11-110) {m['pos_p'][10:110].mean():6.0f}  "
                   f"victim pos end {m['pos_v'][-1]:6.0f} (no predator {m['pos_v_none'][-1]:6.0f})  "
-                  f"transfer at step 60 / 110 / 120: {m['transfer'][59]:5.0f} / {m['transfer'][109]:5.0f} / {m['transfer'][-1]:5.0f}")
+                  f"transfer at step 60 / 110 / 120: {m['transfer'][59]:5.0f} / {m['transfer'][109]:5.0f} / "
+                  f"{m['transfer'][-1]:5.0f}")
     print(f"saved {out}")
 
 

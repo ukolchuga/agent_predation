@@ -9,6 +9,7 @@ from ..utils.run_io import EVAL_SEED_OFFSET, RUNS_DIR
 
 
 def cross_eval(predator_run: str, victim_run: str, pred_seeds, victim_seeds, episodes: int) -> list:
+    """-> evaluation of every predator seed against a hidden mix of the victim seeds."""
     rows = []
     for seed in pred_seeds:
         cfg = load_config(RUNS_DIR / predator_run / f"seed{seed}" / "config.yaml")
@@ -28,7 +29,8 @@ def main():
     parser.add_argument("--episodes", type=int, default=4000)
     args = parser.parse_args()
     rows = cross_eval(args.predator_run, args.victim_run, args.pred_seeds, args.victim_seeds, args.episodes)
-    print(f"{args.predator_run} vs {args.victim_run} (hidden mix of seeds {args.victim_seeds}), {args.episodes} episodes:")
+    print(f"{args.predator_run} vs {args.victim_run} (hidden mix of seeds {args.victim_seeds}), "
+          f"{args.episodes} episodes:")
     for key in ("pred_pnl", "victim_pnl", "victim_cost", "victim_stopped"):
         if key in rows[0]:
             v = np.array([r[key] for r in rows])

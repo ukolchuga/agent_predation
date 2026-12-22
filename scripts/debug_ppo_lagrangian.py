@@ -102,7 +102,8 @@ def short_training(args):
     torch.manual_seed(0)
     env = VecMarket(B=args.B, T=args.T, seed=0)
     agent = PPOLagrangian(env.obs_dim, LagrangianConfig(cost_budget=args.budget, lambda_lr=args.lambda_lr))
-    print(f"{'it':>4} {'ep_cost':>8} {'budget':>7} {'lambda':>7} {'PnL':>7} {'frac':>6} {'std':>6} {'kl':>7} {'cost_vl':>8}")
+    print(f"{'it':>4} {'ep_cost':>8} {'budget':>7} {'lambda':>7} {'PnL':>7} {'frac':>6} {'std':>6} {'kl':>7} "
+          f"{'cost_vl':>8}")
     for it in range(args.iterations):
         batch = collect_rollout(env, agent)
         s = agent.update(batch)
