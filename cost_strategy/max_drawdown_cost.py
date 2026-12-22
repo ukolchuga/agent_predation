@@ -1,3 +1,4 @@
+"""Cost of the maximum drawdown of the episode."""
 import numpy as np
 
 from .cost_strategy import CostStrategy

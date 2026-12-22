@@ -1,3 +1,4 @@
+"""Cost of the current drawdown."""
 import numpy as np
 
 from .cost_strategy import CostStrategy
