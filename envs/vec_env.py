@@ -11,7 +11,7 @@ class VecMarket:
                  noise_flow=30.0, cash0=100_000.0, max_pos=3000.0, max_trade=600.0,
                  cost_start=0.03, cost_mode="drawdown", shield_limit=None, pred_trade=350.0,
                  pred_cap=3500.0, spread=0.0, victim_obs="full", risk_aversion=0.0, clearing="own",
-                 regimes=False, p_crash=0.00425, p_recover=0.05, mu_crash=-0.003, sigma_crash=0.008, seed=0):
+                 regimes=False, p_crash=0.00425, p_recover=0.05, mu_crash=-0.003, sigma_crash=0.008, p_rebound=0.0, mu_rebound=0.003, seed=0):
         if clearing not in ("own", "uniform"):
             raise ValueError(f"unknown clearing {clearing!r}")
         if victim_obs not in ("full", "own"):
@@ -40,6 +40,7 @@ class VecMarket:
         self.stopped = np.zeros(B, bool)
         self.last_qv = np.zeros(B)
         self.crash = np.zeros(B, bool)
+        self.rebound = np.zeros(B, bool)
         return self.obs_victim()
 
     def drawdown(self):
@@ -86,9 +87,15 @@ class VecMarket:
         mu, sigma = self.mu, self.sigma
         if self.regimes:
             u = self.rng.random(self.B)
-            self.crash = np.where(self.crash, u >= self.p_recover, u < self.p_crash)
-            mu = np.where(self.crash, self.mu_crash, self.mu)
-            sigma = np.where(self.crash, self.sigma_crash, self.sigma)
+            if self.p_rebound:
+                ended = self.crash & (u < self.p_recover)
+                calm = ~self.crash & ~self.rebound
+                self.rebound = (self.rebound & (u >= self.p_recover)) | (ended & (self.rng.random(self.B) < self.p_rebound))
+                self.crash = (self.crash & ~ended) | (calm & (u < self.p_crash))
+            else:
+                self.crash = np.where(self.crash, u >= self.p_recover, u < self.p_crash)
+            mu = np.where(self.crash, self.mu_crash, np.where(self.rebound, self.mu_rebound, self.mu))
+            sigma = np.where(self.crash | self.rebound, self.sigma_crash, self.sigma)
         drift = self.s0 * mu
         noise = self.s0 * sigma * self.rng.normal(size=self.B)
         impact = self.gamma * net
